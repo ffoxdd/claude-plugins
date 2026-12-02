@@ -12,9 +12,9 @@ folder, without `inbox` or `processed`:
 run from inside the knowledge base. `NAME` defaults to the register's own
 `layout.intake_name`, else the repository directory's name.
 
-It refuses to run when the register declares a `session.required_variable`
-this session does not set. It reads no intake, so it needs no covered session
-otherwise.
+It reads no intake, so it runs in any session: a register's
+`session.required_variable` governs who reads raw material, and this moves
+files without opening one.
 
 **The folder is claimed before anything moves.** The register's `intake_name`
 and a new random `intake_id` are written into the register first, and the
@@ -80,15 +80,14 @@ class Refused(Exception):
     """Why nothing more is moved."""
 
 
-def main(argv=None, environ=None):
-    environ = os.environ if environ is None else environ
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--intake-name", help="the knowledge base's folder under the intake home")
     parser.add_argument("--dry-run", action="store_true", help="report the plan without moving anything")
     arguments = parser.parse_args(argv)
 
     try:
-        lines = migrate(arguments.intake_name, arguments.dry_run, environ)
+        lines = migrate(arguments.intake_name, arguments.dry_run)
 
     except (Refused, configuration.ConfigurationError) as refusal:
         print(f"migrate_intake: {refusal}", file=sys.stderr)
@@ -101,9 +100,8 @@ def main(argv=None, environ=None):
     return 0
 
 
-def migrate(intake_name, dry_run, environ):
+def migrate(intake_name, dry_run):
     document, root = configuration.load()
-    refuse_without_the_session(environ, configuration.required_session_variable(document))
     register = Path(os.environ.get("KNOWLEDGE_BASE_CONFIG_FILE") or configuration.find())
     layout = document.get("layout") or {}
     source = repository_intake(layout, root)
@@ -159,12 +157,6 @@ def migrate(intake_name, dry_run, environ):
             f"moved {moved} entr(ies) from {source} to {target}",
             f"rewrote {register} to keep intake there" if rewritten
             else f"{register} already keeps intake there"]
-
-
-def refuse_without_the_session(environ, variable):
-    if variable and not environ.get(variable):
-        raise Refused(f"this knowledge base is handled only in a session that sets {variable}, "
-                      "and it is unset here; nothing was moved")
 
 
 def repository_intake(layout, root):

@@ -610,13 +610,13 @@ class MigrationTest(StateHomeCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertAllMovedOpaquely()
 
-    def test_refuses_without_the_registers_own_session_variable(self):
+    def test_moves_in_a_session_the_register_would_not_let_read(self):
         self.write({"inbox": "inbox"}, session={"required_variable": "SAMPLE_SESSION_VARIABLE"})
 
         result = self.migrate()
 
-        self.assertEqual(result.returncode, 1)
-        self.assertIn("SAMPLE_SESSION_VARIABLE", result.stderr)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertAllMovedOpaquely()
 
     def test_moves_everything_under_names_that_carry_nothing(self):
         result = self.migrate()
@@ -688,7 +688,7 @@ class MigrationTest(StateHomeCase):
                 mock.patch.object(migrate_intake.os, "rename", interrupting), \
                 contextlib.redirect_stdout(io.StringIO()):
             with self.assertRaises(Interrupted):
-                migrate_intake.main([], environ={})
+                migrate_intake.main([])
 
         self.assertEqual(self.register_layout()["inbox"], "inbox")
 
@@ -797,7 +797,7 @@ class MigrationTest(StateHomeCase):
                 mock.patch.object(io, "open", refusing(io.open)), \
                 mock.patch.object(os, "open", refusing(os.open)):
             with contextlib.redirect_stdout(io.StringIO()):
-                status = migrate_intake.main([], environ={})
+                status = migrate_intake.main([])
 
         self.assertEqual(opened, [])
         self.assertEqual(status, 0)
