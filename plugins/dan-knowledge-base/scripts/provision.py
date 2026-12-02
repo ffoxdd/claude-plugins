@@ -9,8 +9,8 @@ same walk up the tree that finds the register decides whether to speak.
 
 Within one, **every check is derived from the register** — the sources declared
 in .knowledge-base.json — and never from what the plugin happens to ship. A
-knowledge base that only processes files dropped into inbox/ by hand declares no
-adapters, needs nothing installed, and is told nothing. Verifying a stated
+knowledge base that only processes files dropped into its intake directory by
+hand declares no adapters, needs nothing installed, and is told nothing. Verifying a stated
 requirement is the job; inventing one is how a plugin becomes something people
 disable.
 
@@ -18,7 +18,11 @@ When the register requires a session variable this session lacks, it says in
 one line that a sync cannot run here. It also applies the register's
 `layout.retention_days`, when it sets one, by
 running `retention.py`, and reports a deletion or a refusal in one line. A run
-that deleted nothing says nothing.
+that deleted nothing says nothing. And when the register keeps intake outside
+the repository but the repository's `inbox/` still holds anything besides its
+`.gitkeep`, it says how many entries are there, never their names, and how to
+move them: no guard reads a state-layout register as holding intake in the
+repository.
 
 It installs nothing. `slack-client` ships in the plugin's own bin/, which Claude
 Code puts on PATH for every installed plugin, so it resolves by name in the
@@ -91,6 +95,7 @@ def main():
     refusal = session_note(document)
     cleanups = clear_superseded_links() if adapters else []
     cleanups.extend(retention_report(document, root))
+    cleanups.extend(stranded_intake_note(document, root))
 
     if refusal:
         report(cleanups + [refusal])
@@ -144,6 +149,29 @@ def retention_report(document, root):
         return []
 
     return [outcome.line]
+
+
+def stranded_intake_note(document, root):
+    """One line when a state-layout knowledge base still holds entries in its
+    repository's `inbox/`, counted and never named."""
+    if not configuration.keeps_intake_in_state(document.get("layout")):
+        return []
+
+    stranded = Path(root) / configuration.DEFAULT_INBOX
+
+    try:
+        count = sum(1 for entry in stranded.iterdir() if entry.name != ".gitkeep")
+
+    except OSError:
+        return []
+
+    if not count:
+        return []
+
+    return [f"this knowledge base keeps raw intake outside the repository, but its "
+            f"{configuration.DEFAULT_INBOX}/ still holds {count} entr{'y' if count == 1 else 'ies'}, "
+            "which no guard treats as intake there; move them with the plugin's "
+            "scripts/migrate_intake.py."]
 
 
 def report_broken_register(error):

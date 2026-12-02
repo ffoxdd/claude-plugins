@@ -25,7 +25,8 @@ Nothing sensitive reaches a session merely from running this:
   * **the output file** carries one placeholder per exported meeting, naming it
     by recording id and recorded date and pointing at its meeting file. Titles
     stay out, because a title can be a person's name. It must lie under the
-    register's intake directory, git-ignored, like every adapter's output
+    register's intake directory, ignored by any git work tree it lies in,
+    like every adapter's output
     (`raw_directory.output_checked`);
   * **the meeting itself** goes only to its meeting file under
     `<intake>/<source name>/`: the title, invitee domains (never addresses),
@@ -36,11 +37,12 @@ Nothing sensitive reaches a session merely from running this:
     or terminated, deletes the meeting files it wrote, since no export would
     point at them.
 
-**The meeting files live in the repository, git-ignored**, where a gate's
-isolated run reaches them however its tools are scoped.
-The folder is the register's intake folder joined with `--source`, and the run is
-refused before any request unless git ignores it and it is absent or empty (see
-`raw_directory.py`).
+**The meeting files live in the intake directory**, outside the repository or
+git-ignored inside it, each named `fathom-<recording id>.md`, so a name carries
+no title. A covered gate's runner reads them itself and hands its isolated run
+copies. The folder is the register's intake folder joined with `--source`, and
+the run is refused before any request unless it is absent or empty and, inside
+a git work tree, ignored there (see `raw_directory.py`).
 
 The register entry:
 

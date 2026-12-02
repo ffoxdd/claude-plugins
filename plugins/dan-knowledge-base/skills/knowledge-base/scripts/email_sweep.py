@@ -37,7 +37,8 @@ a meeting title, a subject or an address: a title can name a person. Every title
 subject and address the run has something to say about goes into the output
 file, which must lie under the register's intake directory and, inside a work
 tree, be git-ignored (`raw_directory.py`), so a gate stands between it and the
-session like any other intake.
+session like any other intake. The run writes nothing but that file, whose name
+the caller chooses.
 """
 
 import argparse

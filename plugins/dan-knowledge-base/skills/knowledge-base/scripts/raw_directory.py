@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """Where an adapter writes what it fetches, and the checks on it.
 
-Everything an adapter fetches lands under the intake directory: `<intake>` is
-the register's `layout.inbox` (`inbox` when the layout omits it), resolved
-against the knowledge base's root. A session with a covered gate cannot read a
-file there until the gate releases it, so a path outside it would be a way
-around the gate. Two kinds of file go there:
+Everything an adapter fetches lands under the intake directory, which
+`configuration.intake_directory` resolves: `<intake home>/<intake_name>/`,
+outside every repository, for a register whose layout declares
+`"intake": "state"`, and otherwise the register's `layout.inbox` (`inbox` when
+the layout omits it) against the knowledge base's root. A session with a covered
+gate cannot read a file there until the gate releases it, so a path outside it
+would be a way around the gate. Two kinds of file go there:
 
   * **The export**, the one file an adapter's `output` argument names.
     `output_checked` refuses a path that does not resolve under the intake
@@ -13,16 +15,19 @@ around the gate. Two kinds of file go there:
   * **Raw text**, which the chat, notion and fathom adapters write to
     `<intake>/<source name>/`, one file per batch, the source name being the
     adapter's `--source`. So `--source notion-covered` writes to
-    `inbox/notion-covered/`. The folder lives inside the repository, so a
-    covered gate reaches it however its tools are scoped, and it is
-    git-ignored, so nothing in it can reach a commit.
+    `<intake>/notion-covered/`. Each file is named by the source's own id
+    (a conversation, a recording, a page), never by a title, so a listing of
+    the intake directory reveals nothing; a title goes inside the file.
 
 Two checks run on the raw-text folder before an adapter's first request, and
 either refuses the run:
 
   * **The folder must be git-ignored when it is inside a git work tree.** One
     outside any work tree, or on a machine without git, is accepted; one git
-    fails to judge for any other reason is refused.
+    fails to judge for any other reason is refused. A state intake is asked
+    too: it lies outside its own repository, which its resolver checks, but the
+    intake home could sit in some other work tree (a home directory kept in
+    git, an XDG_STATE_HOME pointed into a project).
   * **The folder must be absent or empty.** Files already there are a previous
     run's, and a second run's files beside them would be handled as one run's.
     The refusal says which kind they are. A run marks its folder incomplete when
@@ -33,45 +38,41 @@ either refuses the run:
 A run that fails, or is stopped by SIGTERM or SIGHUP (`stop_on_signals` turns
 both into an ordinary exit so the cleanup runs), takes back what it wrote
 (`take_back`). Only a kill no process can catch leaves the marker behind.
+
+Run as a script, it prints the intake directory of the knowledge base around
+the working directory, so a session can name an adapter's output under it.
 """
 
 import os
 import re
 import signal
 import subprocess
+import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "scripts"))
 
 import configuration
 
-DEFAULT_INTAKE = "inbox"
-
 INCOMPLETE_MARKER = ".incomplete"
-
-
-def intake_setting(document):
-    return (document.get("layout") or {}).get("inbox") or DEFAULT_INTAKE
-
-
-def intake_directory(document, root):
-    """The register's intake directory, resolved against the knowledge base's root."""
-    return configuration.path_within(root, intake_setting(document))
 
 
 def located(source_name, start=None):
     """The absolute folder `source_name`'s raw text goes to."""
     document, root = configuration.load(start)
 
-    return configuration.path_within(root, Path(intake_setting(document)) / source_name)
+    return configuration.intake_path(document, root, source_name)
 
 
 def output_checked(output, start=None):
     """The absolute path an adapter's export goes to, once it is known to lie under
-    the intake directory and, inside a work tree, to be git-ignored; raises
-    configuration.ConfigurationError naming the intake directory when it is not.
-    The path is resolved first, so a symbolic link out of the intake directory is
-    judged by where it leads."""
+    the intake directory and, for an in-repository intake inside a work tree, to
+    be git-ignored; raises configuration.ConfigurationError naming the intake
+    directory when it is not. The path is resolved first, so a symbolic link out
+    of the intake directory is judged by where it leads. A state intake directory
+    is created here, owner-only, if it is not there yet."""
     document, root = configuration.load(start)
-    intake = intake_directory(document, root)
+    intake = configuration.prepare_intake_directory(document, root)
     path = Path(output).resolve()
 
     if intake not in path.parents:
@@ -90,7 +91,9 @@ def output_checked(output, start=None):
 def checked(source_name, start=None):
     """The folder for `source_name`'s raw text, once it is known to be safe to
     write to; raises configuration.ConfigurationError naming why it is not."""
-    directory = located(source_name, start)
+    document, root = configuration.load(start)
+    configuration.prepare_intake_directory(document, root)
+    directory = configuration.intake_path(document, root, source_name)
     refusal = ignore_refusal(directory, "the raw-text folder") or occupied_refusal(directory)
 
     if refusal:
@@ -216,3 +219,30 @@ def ignore_refusal(path, label, directory=True):
 
     return (f"{label} {path}: git could not confirm that it is "
             "git-ignored, and it must be because it holds ungated text")
+
+
+def main():
+    try:
+        document, root = configuration.load()
+        print(configuration.intake_directory(document, root))
+
+    except configuration.ConfigurationError as error:
+        print(f"raw_directory: {error}", file=sys.stderr)
+
+        return 1
+
+    return 0
+
+
+def utf8_streams():
+    """Claude Code reads stdout and stderr as UTF-8; left to the locale, a Windows
+    Python would encode them with the console code page and raise on the first
+    character it lacks — a bullet, an em dash, an emoji in a page title."""
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
+
+
+if __name__ == "__main__":
+    utf8_streams()
+    sys.exit(main())

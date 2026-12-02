@@ -822,15 +822,32 @@ class ScaffoldTest(unittest.TestCase):
             support.script(PLUGIN, "scaffold.py"), arguments=[directory, *arguments]
         )
 
+    def in_repository(self, directory):
+        """A register that keeps intake in the repository, as a knowledge base
+        scaffolded before the state layout has."""
+        write_register(directory, {"layout": {"inbox": "inbox", "processed": "inbox/processed",
+                                              "notes": "notes"}, "sources": {}})
+
     def test_creates_the_layout_and_the_register(self):
         with tempfile.TemporaryDirectory() as directory:
             self.scaffold(directory)
             root = Path(directory)
 
-            for relative in ("inbox/.gitkeep", "inbox/processed", "notes/.sync-state",
-                             ".knowledge-base.json", ".gitignore"):
+            for relative in ("scratch/.gitkeep", "notes/.sync-state", ".knowledge-base.json",
+                             ".gitignore"):
                 with self.subTest(path=relative):
                     self.assertTrue((root / relative).exists())
+
+            self.assertFalse((root / "inbox").exists())
+
+    def test_an_in_repository_knowledge_base_gets_its_inbox(self):
+        with tempfile.TemporaryDirectory() as directory:
+            self.in_repository(directory)
+            self.scaffold(directory)
+
+            for relative in ("inbox/.gitkeep", "inbox/processed"):
+                with self.subTest(path=relative):
+                    self.assertTrue((Path(directory) / relative).exists())
 
     def test_the_scaffolded_register_is_loadable(self):
         """Scaffolding something the loader then rejects would be the worst of both."""
@@ -872,12 +889,13 @@ class ScaffoldTest(unittest.TestCase):
 
             text = gitignore.read_text(encoding="utf-8")
             self.assertIn("*.secret", text)
-            self.assertIn("inbox/*", text)
+            self.assertIn("scratch/*", text)
 
     def test_the_gitignore_rule_actually_ignores_intake(self):
         """The one claim worth proving against git rather than by inspection: the
         whole pattern rests on raw intake being unable to reach a commit."""
         with tempfile.TemporaryDirectory() as directory:
+            self.in_repository(directory)
             self.scaffold(directory)
             subprocess.run(["git", "init", "-q", directory], check=True, capture_output=True)
 
@@ -894,6 +912,7 @@ class ScaffoldTest(unittest.TestCase):
     def test_the_register_and_watermarks_are_tracked(self):
         """The mirror of the rule above: the two files a clone needs must be committable."""
         with tempfile.TemporaryDirectory() as directory:
+            self.in_repository(directory)
             self.scaffold(directory)
             subprocess.run(["git", "init", "-q", directory], check=True, capture_output=True)
 

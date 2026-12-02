@@ -41,7 +41,9 @@ bug, so the config refuses to be absent quietly.
 
 import json
 import os
-from pathlib import Path
+import re
+import secrets
+from pathlib import Path, PurePosixPath, PureWindowsPath
 
 CONFIG_FILENAME = ".knowledge-base.json"
 
@@ -121,6 +123,11 @@ def layout_problem(layout):
                 (not isinstance(layout[key], str) or not layout[key]):
             return f'declares a "layout.{key}" that is not a path'
 
+    intake_refusal = intake_layout_problem(layout)
+
+    if intake_refusal:
+        return intake_refusal
+
     days = layout.get("retention_days")
 
     if days is not None and (isinstance(days, bool) or not isinstance(days, (int, float))
@@ -198,3 +205,270 @@ def path_within(root, value):
         raise ConfigurationError(f"{value!r} resolves outside the knowledge base at {root}.")
 
     return resolved
+
+
+# Where raw intake lives. A register that declares `"intake": "state"` keeps it
+# outside the repository, in `<intake home>/<intake_name>/`; one that does not
+# keeps it in the repository, at `layout.inbox`.
+STATE_INTAKE = "state"
+
+DEFAULT_INBOX = "inbox"
+
+# The folder under the intake directory that distilled intake moves to.
+PROCESSED_FOLDER = "processed"
+
+INTAKE_HOME_FOLDER = "knowledge-base"
+
+INTAKE_NAME = re.compile(r"[A-Za-z0-9._-]+")
+
+# Which knowledge base owns a folder in the intake home: a random identifier the
+# register holds as `layout.intake_id` and the folder holds in its claim marker.
+# It is not a path and says nothing about the knowledge base.
+INTAKE_ID = re.compile(r"[0-9a-f]{32}")
+
+CLAIM_MARKER = ".intake-claim"
+
+# The members only an in-repository layout reads; a state layout fixes both.
+REPOSITORY_INTAKE_KEYS = ("inbox", "processed")
+
+
+def intake_home(environ=None, windows=None):
+    """The one per-user directory every knowledge base's raw intake lives under,
+    outside every repository: `$XDG_STATE_HOME/knowledge-base` when that names an
+    absolute path, else `~/.local/state/knowledge-base`, or on Windows
+    `%LOCALAPPDATA%\\knowledge-base`. A relative XDG_STATE_HOME is ignored, as
+    the XDG specification says. A test passes `environ` and `windows` to compute
+    another platform's answer, which comes back as that platform's pure path."""
+    environ = os.environ if environ is None else environ
+    native = windows is None
+    windows = os.name == "nt" if native else windows
+    flavour = PureWindowsPath if windows else PurePosixPath
+    state = environ.get("XDG_STATE_HOME")
+
+    if state and flavour(state).is_absolute():
+        base = flavour(state)
+
+    elif windows:
+        local = environ.get("LOCALAPPDATA")
+        base = flavour(local) if local and flavour(local).is_absolute() else \
+            flavour(home_directory(environ, windows)) / "AppData" / "Local"
+
+    else:
+        base = flavour(home_directory(environ, windows)) / ".local" / "state"
+
+    home = base / INTAKE_HOME_FOLDER
+
+    return Path(str(home)) if native else home
+
+
+def home_directory(environ, windows):
+    names = ("USERPROFILE", "HOME") if windows else ("HOME",)
+
+    for name in names:
+        if environ.get(name):
+            return environ[name]
+
+    return str(Path.home())
+
+
+def intake_name_problem(name):
+    """Why `name` cannot name a knowledge base's folder under the intake home, or
+    None: it must be one path segment of letters, digits, `-`, `_` and `.`, and
+    not `.` or `..`."""
+    if not isinstance(name, str) or not INTAKE_NAME.fullmatch(name) or name in (".", ".."):
+        return ("is not one path segment of letters, digits, '-', '_' and '.' "
+                "(and not '.' or '..')")
+
+    return None
+
+
+def default_intake_name(root):
+    """The intake name a scaffold gives a knowledge base: its directory's name,
+    every character outside the allowed set made `-`."""
+    name = re.sub(r"[^A-Za-z0-9._-]", "-", Path(root).name).strip(".")
+
+    return name if not intake_name_problem(name) else "knowledge-base"
+
+
+def keeps_intake_in_state(layout):
+    return isinstance(layout, dict) and layout.get("intake") == STATE_INTAKE
+
+
+def new_intake_id():
+    return secrets.token_hex(16)
+
+
+def intake_layout_problem(layout):
+    if "intake_id" in layout and not (isinstance(layout["intake_id"], str)
+                                      and INTAKE_ID.fullmatch(layout["intake_id"])):
+        if isinstance(layout["intake_id"], str) and layout["intake_id"].startswith("<"):
+            return ('declares "layout.intake_id" as the example\'s placeholder; scaffold.py or '
+                    "migrate_intake.py writes a real one, never copied from another register")
+
+        return 'declares a "layout.intake_id" that is not 32 lowercase hexadecimal digits'
+
+    if "intake" not in layout:
+        return None
+
+    if layout["intake"] != STATE_INTAKE:
+        return f'declares a "layout.intake" other than "{STATE_INTAKE}"'
+
+    declared = [key for key in REPOSITORY_INTAKE_KEYS if layout.get(key) is not None]
+
+    if declared:
+        return (f'declares "layout.intake": "{STATE_INTAKE}" beside "layout.{declared[0]}", '
+                "which only an in-repository intake reads; remove it")
+
+    problem = intake_name_problem(layout.get("intake_name"))
+
+    if problem:
+        return f'declares a "layout.intake_name" that {problem}'
+
+    if "intake_id" not in layout:
+        return 'declares "layout.intake": "state" without the "layout.intake_id" that claims its folder'
+
+    return None
+
+
+def intake_directory(document, root):
+    """The knowledge base's intake directory, resolved through any link: under the
+    repository root for an in-repository layout (`path_within`), or exactly
+    `<intake home>/<intake_name>` for a state layout. Raises ConfigurationError
+    for any other place: a state directory that resolves outside the intake
+    home, or into the repository it serves."""
+    layout = document.get("layout") or {}
+
+    if not keeps_intake_in_state(layout):
+        return path_within(root, layout.get("inbox") or DEFAULT_INBOX)
+
+    return state_intake_directory(layout, root)
+
+
+def state_intake_directory(layout, root):
+    problem = intake_layout_problem(layout)
+
+    if problem:
+        raise ConfigurationError(f"the register {problem}.")
+
+    home = intake_home().resolve()
+    declared = home / layout["intake_name"]
+    directory = declared.resolve()
+
+    if directory.parent != home:
+        raise ConfigurationError(
+            f"the intake directory {declared} resolves to {directory}, which is not "
+            f"directly under the intake home {home}")
+
+    root = Path(root).resolve()
+
+    if directory == root or root in directory.parents:
+        raise ConfigurationError(
+            f"the intake directory {directory} lies inside the knowledge base at {root}; "
+            "a state intake is kept outside every repository")
+
+    refusal = claim_problem(directory, layout["intake_id"])
+
+    if refusal:
+        raise ConfigurationError(refusal)
+
+    return directory
+
+
+def claim_problem(directory, intake_id):
+    """Why the folder cannot be this knowledge base's intake directory, or None:
+    it is absent, empty, or holds this knowledge base's claim marker. A folder
+    another knowledge base claimed, or one holding files and no claim, is
+    refused, since sharing it would mix two knowledge bases' raw intake."""
+    directory = Path(directory)
+
+    if not directory.exists():
+        return None
+
+    marker = directory / CLAIM_MARKER
+
+    try:
+        claimed = marker.read_text(encoding="utf-8").strip() if marker.is_file() else None
+        occupied = any(directory.iterdir())
+
+    except OSError as error:
+        return f"the intake directory {directory} cannot be read: {error.strerror}"
+
+    if claimed == intake_id:
+        return None
+
+    if claimed is not None:
+        return (f"the intake directory {directory} belongs to another knowledge base; "
+                "choose another layout.intake_name")
+
+    if occupied:
+        return (f"the intake directory {directory} holds files but no claim from this "
+                "knowledge base; choose another layout.intake_name")
+
+    return None
+
+
+def intake_path(document, root, relative):
+    """A path under the intake directory, resolved, and refused unless it lies
+    under the repository root (an in-repository layout) or under the intake
+    directory (a state layout)."""
+    layout = document.get("layout") or {}
+
+    if not keeps_intake_in_state(layout):
+        return path_within(root, Path(layout.get("inbox") or DEFAULT_INBOX) / relative)
+
+    directory = state_intake_directory(layout, root)
+    resolved = (directory / relative).resolve()
+
+    if resolved != directory and directory not in resolved.parents:
+        raise ConfigurationError(f"{str(relative)!r} resolves outside the intake directory "
+                                 f"{directory}.")
+
+    return resolved
+
+
+OWNER_ONLY_DIRECTORY = 0o700
+
+
+def prepare_intake_directory(document, root):
+    """The intake directory, created first for a state layout, with the intake
+    home, each readable by its owner alone where the platform has modes, and
+    claimed for this knowledge base. An in-repository directory is left to the
+    adapter that writes into it."""
+    directory = intake_directory(document, root)
+    layout = document.get("layout")
+
+    if keeps_intake_in_state(layout):
+        establish_state_intake(directory, layout["intake_id"])
+
+    return directory
+
+
+def establish_state_intake(directory, intake_id):
+    """Create the folder and the intake home above it, owner-only, and write the
+    claim marker if it is not there. A failure is a ConfigurationError naming
+    the folder."""
+    directory = Path(directory)
+
+    try:
+        for folder in (directory.parent, directory):
+            make_private_directory(folder)
+
+        marker = directory / CLAIM_MARKER
+
+        if not marker.exists():
+            marker.write_text(intake_id + "\n", encoding="utf-8")
+
+    except OSError as error:
+        raise ConfigurationError(
+            f"the intake directory {directory} could not be created or claimed: "
+            f"{error.strerror or error}") from error
+
+
+def make_private_directory(folder):
+    if folder.is_dir():
+        return
+
+    folder.mkdir(mode=OWNER_ONLY_DIRECTORY, parents=True, exist_ok=True)
+
+    if os.name != "nt":
+        folder.chmod(OWNER_ONLY_DIRECTORY)

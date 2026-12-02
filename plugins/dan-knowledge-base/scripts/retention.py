@@ -12,13 +12,20 @@ is older than that many days is deleted, and a folder left empty is removed.
 Without it, nothing happens. The session-start provisioner runs this in every
 knowledge base; it can be run by hand too.
 
-**It refuses to act**, deleting nothing, unless the processed directory is inside
-the intake directory, git-ignored, and reached through no link. Those are what
-make the directory raw intake rather than notes, and a deletion aimed by a typo
-at the wrong one is not recoverable. Where git cannot judge the directory — no
-git, or no work tree around it — it deletes nothing and says nothing, the way an
-adapter accepts such a place but retention never deletes what it cannot confirm
-is ignored. It never follows a link: a symbolic link, or on Windows a junction
+For a register whose layout declares `"intake": "state"`, the processed
+directory is `processed/` in the intake directory outside the repository
+(`configuration.intake_directory`), and it acts only once that is confirmed:
+the directory must lie under the declared `<intake home>/<intake_name>/` and be
+reached through no link below the intake home. Anything else is refused, and
+said.
+
+**For an in-repository intake it refuses to act**, deleting nothing, unless the
+processed directory is inside the intake directory, git-ignored, and reached
+through no link. Those are what make the directory raw intake rather than
+notes, and a deletion aimed by a typo at the wrong one is not recoverable. Where
+git cannot judge the directory — no git, or no work tree around it — it deletes
+nothing and says nothing, the way an adapter accepts such a place but retention
+never deletes what it cannot confirm is ignored. It never follows a link: a symbolic link, or on Windows a junction
 or any other reparse point that stands for another location, under the
 directory is neither deleted nor descended into; a reparse point whose tag cannot be read counts as a link, the
 safe direction. A folder it cannot list, or one
@@ -45,7 +52,7 @@ import raw_directory
 
 SECONDS_PER_DAY = 24 * 60 * 60
 
-DEFAULT_PROCESSED = "processed"
+DEFAULT_PROCESSED = configuration.PROCESSED_FOLDER
 
 
 class Refused(Exception):
@@ -81,7 +88,10 @@ def retention_days(layout):
 
 def processed_directory(layout, root):
     """The processed directory, once it is known to be safe to delete from."""
-    intake = Path(os.path.normpath(root / raw_directory.intake_setting({"layout": layout})))
+    if configuration.keeps_intake_in_state(layout):
+        return state_processed_directory(layout, root)
+
+    intake = Path(os.path.normpath(root / (layout.get("inbox") or configuration.DEFAULT_INBOX)))
     processed = Path(os.path.normpath(
         root / (layout.get("processed") or Path(intake) / DEFAULT_PROCESSED)))
 
@@ -94,6 +104,25 @@ def processed_directory(layout, root):
 
     if processed.is_dir():
         confirm_ignored(processed)
+
+    return processed
+
+
+def state_processed_directory(layout, root):
+    """The processed directory of a state intake, once it is confirmed to be the
+    declared one: `processed/` directly in `<intake home>/<intake_name>/`, which the
+    resolver has confirmed is that directory and not a link out of it, with no
+    link between them."""
+    intake = configuration.intake_directory({"layout": layout}, root)
+    home = configuration.intake_home().resolve()
+    processed = intake / DEFAULT_PROCESSED
+
+    if intake.parent != home or intake.name != layout["intake_name"]:
+        raise Refused(f"the intake directory {intake} is not the declared "
+                      f"{home / layout['intake_name']}")
+
+    if linked_component(home, processed) is not None:
+        raise Refused(f"the processed directory {processed} is reached through a link")
 
     return processed
 

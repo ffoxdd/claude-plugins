@@ -5,8 +5,8 @@ description: Working in a knowledge-base repo — one that distills live sources
 
 # The knowledge-base pattern
 
-A git repo in two halves: **raw intake, never committed**, and **distilled
-notes, committed**. Nearly everything below follows from that split.
+A git repo and its intake directory: **raw intake, never committed**, and
+**distilled notes, committed**. Nearly everything below follows from that split.
 
 The payoff is organizational knowledge that is greppable and reviewable: "what
 do we know about X" is one `grep` over local files, how the answer changed is
@@ -25,39 +25,66 @@ If the repo doesn't exist yet, `/dan-knowledge-base:init` scaffolds one.
 ## Layout
 
 ```
-inbox/             raw intake — gitignored
-inbox/digests/     what a covered gate wrote from raw intake — gitignored
-inbox/processed/   intake already distilled — gitignored
-notes/             distilled knowledge — committed
-notes/.sync-state  per-source watermarks — committed
+<intake>/             raw intake — outside the repository
+<intake>/digests/     what a covered gate wrote from raw intake
+<intake>/processed/   intake already distilled
+notes/                distilled knowledge — committed
+notes/.sync-state     per-source watermarks — committed
 ```
 
-**Intake is flat; the filename carries the organization:**
-`YYYYMMDD_description.ext`, with a source prefix where the source isn't obvious
-(`20260716_chat_billing-thread.txt`). Per-source subdirectories fragment the
-unprocessed queue, which is the one thing you need to see whole.
+**`<intake>` lives outside every repository**, in one per-user intake home:
+`$XDG_STATE_HOME/knowledge-base/` when that is set, else
+`~/.local/state/knowledge-base/` (`%LOCALAPPDATA%\knowledge-base\` on
+Windows), one folder per knowledge base, named by the register's
+`layout.intake_name` and claimed by the random `layout.intake_id` its marker
+file holds, so two knowledge bases never share one. The register declares it
+with `"intake": "state"`. Nothing working inside a project reaches it by a
+relative path or a recursive search. `python3 <SKILL_DIR>/scripts/raw_directory.py`
+prints it for the knowledge base around the working directory.
 
-**The unprocessed queue is a set difference** — in `inbox/`, not in
-`inbox/processed/`. Moving a file after distilling it is what marks it done;
+A register without `"intake": "state"` keeps intake in the repository instead, at
+`layout.inbox` (`inbox/`, its processed folder `inbox/processed/`), git-ignored.
+Such a knowledge base moves out with the plugin's `scripts/migrate_intake.py`,
+run from inside it: it claims the folder, renames every entry across without
+opening one, then rewrites the register, and running it again finishes a move
+that stopped part-way. It refuses a folder another knowledge base claimed;
+`--intake-name` chooses another. A migrated file's description is gone from its
+name (`20260301_migrated-7.md`), so the covered gate reads the file to say what
+it is.
+
+**Intake is flat, and in the intake home a file's name carries no content.**
+There a file is named by the source's own id and a date, never by a title,
+subject, channel topic or person: `YYYYMMDD_<source>-<id>.ext`, with what it is
+written into its own first line (a heading) or into an index file in its
+source's folder. So listing the intake home reveals nothing, and nothing guards
+a listing. The adapters follow this rule themselves (`references/` and each
+adapter's own docstring say what its names are made of), and an export a sync
+names is `<intake>/<source>-<watermark date>.md`. In an in-repository intake a
+name may still carry the organization, `YYYYMMDD_description.ext`. Per-source
+subdirectories fragment the unprocessed queue, which is the one thing you need
+to see whole.
+
+**The unprocessed queue is a set difference** — in `<intake>/`, not in
+`<intake>/processed/`. Moving a file after distilling it is what marks it done;
 there is no status field to drift.
 
-**A subdirectory of `inbox/` other than `processed/` is working space, not
+**A subdirectory of `<intake>/` other than `processed/` is working space, not
 intake.** An adapter writes raw text to `<intake>/<source>/`, one file per
-batch: the intake directory the register's `layout` names, joined with the
-source's name, as in `inbox/chat/`, `inbox/notion-covered/` or `inbox/fathom/`.
-A covered gate writes each batch's digest to `<intake>/digests/<source>/<batch>.md`.
-Both are git-ignored with the rest of the intake tree and inside the
-repository, so a gate reaches them however its tools are scoped. An adapter
-refuses to run, before any request, when its folder is in a work tree git does
-not ignore, when git cannot judge it, or when it already holds files: those are
-a previous run's, so finish its digests or move them to processed. These files
-never join the queue; they move to `inbox/processed/` once integrated.
+batch: the intake directory joined with the source's name, as in
+`<intake>/chat/`, `<intake>/notion-covered/` or `<intake>/fathom/`. A covered gate
+writes each batch's digest to `<intake>/digests/<source>/<batch>.md`, the batch
+named as its raw file is. An adapter refuses to run, before any request, when its
+folder already holds files: those are a previous run's, so finish its digests or
+move them to processed; and, in either layout, when its folder is in a git work
+tree that does not ignore it, or git cannot judge it. These files never join the
+queue; they move to `<intake>/processed/` once integrated.
 
 **Raw intake is never committed.** It is an order of magnitude larger than what
 it yields, it rots, and it is the material most likely to carry what must never
 enter a repo — personal data, a pasted credential, a third party's numbers.
-Gitignoring the whole intake tree is what makes pulling *anything* in safe,
-because the pull stops being a publication decision.
+Keeping the whole intake tree out of the repository, or git-ignored inside it,
+is what makes pulling *anything* in safe, because the pull stops being a
+publication decision.
 
 **Everything an adapter fetches lands under the intake directory, and nowhere
 else.** An adapter refuses an output path outside it, or one git does not
@@ -67,8 +94,10 @@ never choose an output path outside intake to get around that.
 
 **`layout.retention_days`**, when the register sets it, deletes processed intake
 older than that many days at session start, and reports the count in one line.
-It deletes nothing unless the processed directory is inside the intake
-directory, git-ignored, and reached through no symbolic link.
+For an in-repository intake it deletes nothing unless the processed directory
+is inside the intake directory, git-ignored, and reached through no symbolic
+link; for a state intake, unless it is exactly `<intake home>/<intake_name>/processed/`,
+claimed by this knowledge base and reached through no link below the home.
 
 ## Self-authored capture is an input, not a section
 
@@ -127,7 +156,7 @@ notes, advances the watermarks, commits, and leaves the push.
 
 1. **Read the repo's source register** (its `CLAUDE.md`) for which sources
    exist, how each is queried, and each watermark's format.
-2. **List the unprocessed queue** — in `inbox/`, not in `inbox/processed/`.
+2. **List the unprocessed queue** — in `<intake>/`, not in `<intake>/processed/`.
 3. **Read `notes/.sync-state`.** Anything older than roughly a day is worth
    syncing.
 4. **Record the wall clock now, per source, before querying it** (rule 1).
@@ -138,7 +167,7 @@ notes, advances the watermarks, commits, and leaves the push.
    dated entry at the top of a log without reading the rest; rewrite a snapshot
    whole, deleting what the new information retires; add to or correct the
    relevant section of an accumulator.
-7. **Move each processed intake file to `inbox/processed/`.**
+7. **Move each processed intake file to `<intake>/processed/`.**
 8. **Write the new watermarks**, with a per-source note — including the
    no-change and the skipped ones.
 9. **Commit without asking. Push only when asked.** A sync is routine and its
@@ -209,9 +238,11 @@ intake never crosses the gate:
 
 1. **A script does the mechanical half** — fetch, dedupe, group — writing raw
    text under the intake directory, one file per batch, and printing ids and
-   counts only. The session runs it itself.
-2. **The session never opens a raw intake file.** For each batch it hands the
-   gate the raw file paths, the digest path, and `references/digest-brief.md`,
+   counts only. The session runs it itself, covered or not.
+2. **The session never opens a raw intake file.** It may list the intake
+   directory, since the names there carry nothing, and move files within it.
+   For each batch it hands the gate the raw file paths, the digest path, and
+   `references/digest-brief.md`,
    the knowledge-base half of the gate's brief (with
    `references/transcripts.md` for a meeting). The gate's own instructions carry
    what a digest must leave out, and state the size of batch it accepts.
@@ -225,7 +256,7 @@ intake never crosses the gate:
    nothing from it, and reports it, by filename, as an exposure. Nothing else
    depends on this tripwire; it exists to catch what the gate let through.
 6. **Once a digest is integrated into notes**, its raw files, the digest and the
-   run's export move to `inbox/processed/`, where retention deletes them.
+   run's export move to `<intake>/processed/`, where retention deletes them.
 
 `references/chat-sources.md` covers chat, the hardest instance.
 
@@ -270,7 +301,7 @@ meeting:
 python3 <SKILL_DIR>/scripts/fathom_export.py <watermark> <output>
 ```
 
-The meeting files go to `inbox/fathom/`, one per meeting.
+The meeting files go to `<intake>/fathom/`, one per meeting.
 It lists from the watermark less the source's `lookback_hours` (72 by default),
 because Fathom writes a summary some time after it creates the meeting, and the
 source's `ledger` of recording ids keeps the overlap from being exported twice.

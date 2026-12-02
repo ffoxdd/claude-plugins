@@ -97,9 +97,9 @@ otherwise.
 
 It reads a conversation's raw file and writes its digest, keeping what
 `digest-brief.md` asks for; it never edits the raw text and never echoes it. The
-raw text sits in the source's git-ignored folder under the intake directory
-(`inbox/chat/` by default) until its digest is integrated, then moves to
-`inbox/processed/` with it, where retention deletes it. That is sensitive data
+raw text sits in the source's folder under the intake directory
+(`<intake>/chat/`) until its digest is integrated, then moves to
+`<intake>/processed/` with it, where retention deletes it. That is sensitive data
 at rest on local disk — a real trade-off, so write the decision, and the
 register's `retention_days`, into the register.
 

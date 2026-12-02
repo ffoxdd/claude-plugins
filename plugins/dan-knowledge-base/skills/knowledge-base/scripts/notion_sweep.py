@@ -21,8 +21,8 @@ search runs over Notion's REST API, and each result is placed in the page tree
   * every **readable** result — under an open location, or, without
     `open_locations`, outside every covered location — goes into the output
     file's manifest by id, kind, edit time and title. The output file must lie
-    under the register's intake directory, git-ignored, like every adapter's
-    output (`raw_directory.output_checked`);
+    under the register's intake directory, ignored by any git work tree it lies
+    in, like every adapter's output (`raw_directory.output_checked`);
   * every page in the manifest but those the register skips (below) is then
     **read with the page-changes walk** (`notion_page_changes.py`), and its
     changed blocks, and its new comments where the register lists the page for

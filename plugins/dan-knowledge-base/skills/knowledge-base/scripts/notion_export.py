@@ -17,12 +17,12 @@ Nothing sensitive reaches a session merely from running this:
     type, never a response body or a header;
   * **the output file** carries one placeholder per changed page, naming the page
     by id and edit time only. Titles stay out, because a title can be a person's
-    name. It must lie under the register's intake directory, git-ignored, like
-    every adapter's output (`raw_directory.output_checked`);
+    name. It must lie under the register's intake directory, ignored by any git
+    work tree it lies in, like every adapter's output (`raw_directory.output_checked`);
   * **page text**, titles and properties included, goes only to side files under
-    `<intake>/<source name>/`, one per page, for a covered gate to digest. The
-    run is refused before
-    any request unless git ignores that folder and it is absent or empty (see
+    `<intake>/<source name>/`, one per page and named by its page id, for a
+    covered gate to digest. The run is refused before any request unless that
+    folder is absent or empty and, inside a git work tree, ignored there (see
     `raw_directory.py`). With `--count-only`, pages are listed and nothing of
     theirs is written anywhere. A run that fails part-way deletes the side files
     it wrote, since no export would point at them.

@@ -7,11 +7,14 @@ status, and the JSON on stdout — and importing would test a Python API that no
 caller has.
 """
 
+import atexit
 import json
 import os
+import shutil
 import stat
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 REPOSITORY_ROOT = Path(__file__).resolve().parent.parent
@@ -36,6 +39,15 @@ CONTROLLED_VARIABLES = (
     "KNOWLEDGE_BASE_CONFIG_FILE",
     "FATHOM_API_KEY",
 )
+
+
+# A knowledge base's raw intake lives under one per-user directory outside every
+# repository, found from XDG_STATE_HOME, then HOME or LOCALAPPDATA. Every script
+# the suite runs, in-process or not, sees a throwaway one, so no test can reach
+# the developer's own intake.
+SANDBOX_STATE_HOME = tempfile.mkdtemp(prefix="suite-state-")
+os.environ["XDG_STATE_HOME"] = SANDBOX_STATE_HOME
+atexit.register(shutil.rmtree, SANDBOX_STATE_HOME, True)
 
 
 def plugin_names():

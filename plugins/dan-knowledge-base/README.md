@@ -16,7 +16,7 @@ In a session whose working directory is inside the knowledge base, ask:
 > sync the knowledge base
 
 That loads the skill and runs the whole procedure: read the repo's source
-register, list the unprocessed intake in `inbox/`, sweep each live source since
+register, list the unprocessed intake in its intake directory, sweep each live source since
 its watermark, distill what changed into the notes that own those subjects,
 advance the watermarks, and commit. It pushes only when you ask. If a phrasing
 ever misses, "use the knowledge-base skill and sync" is the reliable form.
@@ -24,8 +24,10 @@ ever misses, "use the knowledge-base skill and sync" is the reliable form.
 The same skill loads when you write or correct a note by hand, or ask what the
 repository already knows — the sync request is just the most common way in.
 
-So the loop is: drop anything worth keeping into `inbox/` as
-`YYYYMMDD_description.ext`, ask for a sync when it suits you, and read the diff.
+So the loop is: drop anything worth keeping into the intake directory, named
+`YYYYMMDD_<source>-<id>.ext` with its title on its first line (an in-repository
+`inbox/` takes `YYYYMMDD_description.ext`), ask for a sync when it suits you, and
+read the diff.
 
 Three commands are setup-time and rarely typed twice:
 `/dan-knowledge-base:init` scaffolds a repository, `/dan-knowledge-base:add-source`
@@ -34,8 +36,20 @@ declares a live source and runs the trap list against it,
 
 ## What it is
 
-A knowledge base is a git repo in two halves: **raw intake, never committed**,
-and **distilled notes, committed**. The plugin carries the method — intake
+A knowledge base is a git repo and an intake directory: **raw intake, never
+committed**, and **distilled notes, committed**. The intake directory lives
+outside every repository, in one per-user home —
+`$XDG_STATE_HOME/knowledge-base/<name>/`, else
+`~/.local/state/knowledge-base/<name>/`, or `%LOCALAPPDATA%\knowledge-base\<name>\`
+on Windows — so nothing working inside a project reaches it by a relative path
+or a recursive search. Each folder is claimed by a random `layout.intake_id`
+its marker file holds, so two knowledge bases never share one, and a file there
+is named by ids and dates, never a title, so a listing of it reveals nothing.
+A knowledge base whose register keeps intake in the repository (`layout.inbox`,
+git-ignored) keeps working as it is, and moves out with
+`scripts/migrate_intake.py`, run from inside it; a migrated file's description
+is gone from its name (`20260301_migrated-7.md`), and the covered gate reads the
+file to say what it is. The plugin carries the method — intake
 lifecycle, the note types that decide how each file is updated, watermark
 discipline, the trap list for a new source — as a skill loaded on demand rather
 than context injected into every session.
@@ -54,7 +68,7 @@ The skill's `references/configuring-sources.md` covers the contract between them
 
 | Layer | Needs |
 |---|---|
-| Method, `/init`, local `inbox/` | nothing |
+| Method, `/init`, the local intake directory | nothing |
 | A source Claude queries directly | that source's own MCP server or CLI |
 | `email` adapter | `uv`; a mail MCP server already signed in |
 | `chat` adapter | `uv`; bundled `slack-client`; `playwright`; a captured session |
@@ -75,7 +89,7 @@ server's token cache, so it adds no credential and never prints the one it reads
 It exists for **record-dense Notion locations**: pages a session must not read
 directly. It finds the changed pages over the REST API, by search, or by walking
 every page with `--walk` as the periodic check, and writes their text only to
-side files in a git-ignored folder under the intake directory, for a covered
+side files in a folder under the intake directory, for a covered
 gate to digest. The `notion-sweep` adapter covers the rest of
 the workspace on the same token: a search for what changed that counts, rather
 than lists, anything under those locations, and then reads each page it lists
@@ -95,7 +109,7 @@ this plugin asks for: a Fathom API key, read from `FATHOM_API_KEY` or from a key
 file that `scripts/fathom_credential.py` writes, readable by its owner alone,
 after asking for the key without echo. It lists the meetings the key can see and
 writes each one's summary, action items and, when the register asks for them,
-verbatim transcript to a meeting file in a git-ignored folder under the intake
+verbatim transcript to a meeting file in a folder under the intake
 directory, one file per meeting, which a covered gate digests where there is one. A meeting with an invitee from a domain the register excludes,
 such as a client whose contract forbids AI use of its meetings, is counted,
 written nowhere, and has no transcript requested.

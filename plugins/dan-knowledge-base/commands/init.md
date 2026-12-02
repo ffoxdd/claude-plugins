@@ -15,23 +15,30 @@ sequences the work.
    already exists, this repo is already a knowledge base — say so, show what it
    declares, and offer `/dan-knowledge-base:add-source` instead.
 
-2. **Confirm the layout.** The defaults are `inbox/`, `inbox/processed/`, and
+2. **Confirm the layout.** Raw intake goes outside the repository, to
+   `<intake home>/<name>/` with `processed/` inside it, the name being the
+   repository directory's (the dry run prints the full path); notes go to
    `notes/`, with watermarks at `notes/.sync-state`. Ask only if the repo
-   already has a conflicting structure worth preserving — otherwise take the
-   defaults and say what you took.
+   already has a conflicting structure worth preserving. When the dry run
+   refuses the intake folder because another knowledge base claimed it, or it
+   holds files and no claim, choose another name and pass it as
+   `--intake-name <name>` to both runs. Otherwise take the defaults and say what
+   you took.
 
 3. **Create it.** If the folder is not a git repository yet, run `git init`
    first: the gitignore rules the scaffold writes mean nothing outside one.
    Then re-run `scaffold.py` without `--dry-run`. It writes the
-   directories, the `.gitignore` entries, an empty watermark file, and a
+   directories, the intake folder outside the repository (readable by you
+   alone), the `.gitignore` entries, an empty watermark file, and a
    `.knowledge-base.json` declaring no sources. It never overwrites: anything
    already present is reported and left alone.
 
-4. **Verify intake is actually ignored.** The failure here is committing the
-   material the whole pattern exists to keep out, so prove it: run
-   `git -C <repo> check-ignore -v inbox/probe.txt` and confirm it reports the
-   rule. If the repo has no git history yet, say the check must be re-run after
-   the first commit.
+4. **Verify intake is outside the repository.** The failure here is committing
+   the material the whole pattern exists to keep out, so prove it: run
+   `python3 "${CLAUDE_PLUGIN_ROOT}/skills/knowledge-base/scripts/raw_directory.py"`
+   from the repository and confirm the path it prints is not inside it. A
+   register that keeps intake in the repository instead is proved with
+   `git -C <repo> check-ignore -v inbox/probe.txt`, which must report the rule.
 
 5. **Write the register's prose half.** Add a `## Sources` section to the repo's
    `CLAUDE.md` (creating it if absent) stating that `.knowledge-base.json` holds
@@ -61,4 +68,5 @@ sequences the work.
    asking a session working in this repo to "sync the knowledge base", which
    commits the result and leaves the push to them. Then the two next steps:
    `/dan-knowledge-base:add-source` to declare a live source, or drop a file
-   into `inbox/` named `YYYYMMDD_description.ext` and ask for that first sync.
+   into the intake directory named `YYYYMMDD_<source>-<id>.ext`, its title on
+   its first line, and ask for that first sync.

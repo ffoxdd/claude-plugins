@@ -2,8 +2,9 @@
   "session_example_not_enabled": {"required_variable": "<set by your covered session's launcher; rename this key to \"session\" to require it>"},
 
   "layout": {
-    "inbox": "inbox",
-    "processed": "inbox/processed",
+    "intake": "state",
+    "intake_name": "example-knowledge-base",
+    "intake_id": "<32 lowercase hex digits that scaffold.py or migrate_intake.py writes; never copy one from another register>",
     "retention_days": 90,
     "notes": "notes",
     "watermarks": "notes/.sync-state"
