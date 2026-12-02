@@ -2,27 +2,47 @@
 """Moves a knowledge base's raw intake out of the repository, into its state directory.
 
 A knowledge base whose register keeps intake in the repository (`layout.inbox`,
-`inbox` by default) is moved to `<intake home>/<intake_name>/`
+which must be `inbox`) is moved to `<intake home>/<intake_name>/`
 (`configuration.intake_home`), and its register rewritten to declare
-`"intake": "state"`, the `intake_name` and the `intake_id` that claims the
-folder, without `inbox` or `processed`:
+`"intake": "state"` and the `intake_name`, without `inbox` or `processed`:
 
     python3 migrate_intake.py [--intake-name NAME] [--dry-run]
+    python3 migrate_intake.py --adopt
 
 run from inside the knowledge base. `NAME` defaults to the register's own
 `layout.intake_name`, else the repository directory's name.
 
-It reads no intake, so it runs in any session: a register's
-`session.required_variable` governs who reads raw material, and this moves
-files without opening one.
+It reads no intake, so it runs in any session. The session-start provisioner
+runs the same `migrate` for every register on the in-repository layout, and for
+a state-layout register whose `inbox/` still holds entries, unless its layout
+declares `"intake": "repository"`, which opts out; run by hand, this script
+migrates such a register too, rewriting the value.
 
-**The folder is claimed before anything moves.** The register's `intake_name`
-and a new random `intake_id` are written into the register first, and the
-folder then gets a claim marker holding that id (`configuration.claim_problem`).
-A folder another knowledge base claimed, or one holding files and no claim, is
-refused before anything is written, dry run included: choose another
-`--intake-name`. A run resuming a move it started finds its own claim and goes
-on.
+**Nothing is written until every check has passed**: the folder's claim, that
+the intake home is ignored by any git work tree it lies in, that it is on the
+repository's filesystem (a rename across filesystems would copy), that the
+inbox can be renamed in, and that the register and its directory are writable.
+One run at a time: a lock file beside the folder in the intake home, created
+exclusively, makes a second run (another session starting at once) stop before
+anything, and a lock older than LOCK_STALE_SECONDS is taken to be a crashed
+run's. The register is re-read under the lock.
+
+**The register is rewritten first**, to its final form: `intake` and
+`intake_name`, nothing that differs between clones, so two clones that each
+migrate write the same file. The rewrite replaces only the layout's own keys and
+goes through a staged file and a rename, so any other uncommitted edit to the
+register survives it. Then the folder is claimed: its marker holds the resolved
+path of this repository's root (`configuration.claim_problem`), never
+committed. A run that stops after that leaves a state-layout register and the
+inbox's remaining entries, which the next run, or session start, moves; while
+it is stuck, retention already follows the intake home's `processed/`, and the
+entries still in the inbox are moved before retention runs again.
+
+**`--adopt` claims an existing folder** the register already names, for this
+repository: when the repository was moved or renamed, or the folder predates
+the marker. It writes the marker and nothing else, prints counts only, and
+refuses when the marker already names this repository or the folder does not
+exist. It is never run automatically.
 
 **It renames every entry to a name that carries nothing**, as the intake home
 requires, before moving it: a file becomes `migrated-<n>` with a leading
@@ -34,37 +54,48 @@ highest number already in either place, so neither a resumed run nor a later
 one collides. A file's description is gone from its name; the covered gate reads
 the file to say what it is.
 
-**It never opens an intake file.** Each entry is moved with a rename, which carries the
-file without reading it; a directory already at the destination is merged into,
-entry by entry. An entry whose name is already taken at the destination by
-something else, or one the platform will not rename there (another filesystem),
-is left where it is and counted, and the register is then left unchanged. It
-prints counts and directories, never an entry's name, since a filename can
-carry a meeting's title.
+**A raw file and its digest stay paired.** In a declared source's folder,
+wherever that folder sits (`<source>/`, `digests/<source>/`, under `processed/`
+or not), files are keyed by the folder's name and the name's stem, the part
+before its last extension: every file sharing a key gets the same new number,
+so `chat/x.md` and `digests/chat/x.md` become `chat/migrated-7.md` and
+`digests/chat/migrated-7.md`. A name an adapter writes there is already opaque
+and kept, in both places (ADAPTER_NAME: a conversation id, `fathom-<recording
+id>`, a page id). A run interrupted between the two renames of one pair leaves
+that pair split; nothing else does. Renaming changes no file's bytes, and the
+release store keys a released digest by the hash of its bytes, not its path, so
+a released digest is still released after it is renamed.
 
-**It is idempotent.** The register is rewritten only once the repository's
-intake directory holds nothing but its `.gitkeep`, so a run that stops part-way
-leaves the register still naming the in-repository intake, every file in one of
-the two places, and the next run finishes the move. A register that already
-declares the state layout has its repository `inbox/` emptied the same way, and
-an empty one is a run with nothing to do. The `.gitkeep` and the `.gitignore`
-rule for `inbox/` stay; they are tracked files, for a commit to remove.
+**It never opens an intake file.** Each entry is moved with a rename, which
+carries the file without reading it; a directory already at the destination is
+merged into, entry by entry. An entry whose name is already taken at the
+destination, or one the platform will not rename there, is left where it is and
+counted, for the next run. It prints counts and directories, never an entry's
+name, since a filename can carry a meeting's title. The `.gitkeep` and the
+`.gitignore` rule for `inbox/` stay; they are tracked files, for a commit to
+remove.
 
-A processed directory other than the intake directory's own `processed/`
-folder is refused: the state layout fixes it there.
+A processed directory other than the inbox's own `processed/` folder, or an
+inbox other than `inbox`, is refused: the state layout fixes both.
 """
 
 import argparse
+import contextlib
 import itertools
 import json
 import os
 import re
 import sys
+import time
+from dataclasses import dataclass
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "skills" / "knowledge-base"
+                       / "scripts"))
 
 import configuration
+import raw_directory
 
 KEPT_IN_REPOSITORY = ".gitkeep"
 
@@ -75,46 +106,185 @@ OPAQUE_DIRECTORY = re.compile(r"migrated-\d+")
 MIGRATED_NUMBER = re.compile(r"migrated-(\d+)")
 UNCHANGED_FILES = (".incomplete",)
 
+# What the adapters name a file in a source's folder: a conversation id, a
+# Fathom recording, a Notion page id. Already opaque, so kept.
+ADAPTER_NAME = re.compile(
+    r"[CDG][A-Z0-9]{8,}|fathom-[0-9]+|[0-9a-f]{32}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
+
+# A lock older than this was left by a run that did not finish.
+LOCK_STALE_SECONDS = 15 * 60
+
 
 class Refused(Exception):
     """Why nothing more is moved."""
+
+
+class Busy(Refused):
+    """Another run holds the lock."""
+
+
+@dataclass(frozen=True)
+class Migration:
+    target: Path
+    register: Path
+    renamed: int
+    moved: int
+    rewritten: bool
+    files: int = 0
+
+    @property
+    def changed_anything(self):
+        return bool(self.renamed or self.moved or self.rewritten)
+
+    def lines(self):
+        return [f"renamed {self.renamed} entr(ies) to names that carry nothing",
+                f"moved {self.moved} entr(ies) to {self.target}",
+                f"rewrote {self.register} to keep intake there" if self.rewritten
+                else f"{self.register} already keeps intake there"]
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--intake-name", help="the knowledge base's folder under the intake home")
     parser.add_argument("--dry-run", action="store_true", help="report the plan without moving anything")
+    parser.add_argument("--adopt", action="store_true",
+                        help="claim the folder the register names for this repository, moving nothing")
     arguments = parser.parse_args(argv)
 
     try:
-        lines = migrate(arguments.intake_name, arguments.dry_run)
+        lines = adopt() if arguments.adopt else migrate(arguments.intake_name, arguments.dry_run)
 
     except (Refused, configuration.ConfigurationError) as refusal:
         print(f"migrate_intake: {refusal}", file=sys.stderr)
 
         return 1
 
-    for line in lines:
+    for line in lines if isinstance(lines, list) else lines.lines():
         print(f"migrate_intake: {line}")
 
     return 0
 
 
-def migrate(intake_name, dry_run):
+def migrate(intake_name=None, dry_run=False):
+    """The migration, as a Migration; the dry run's plan as lines. Raises Refused
+    (Busy when another run holds the lock) before anything moves when a check
+    fails, and when a move is left part-way."""
     document, root = configuration.load()
-    register = Path(os.environ.get("KNOWLEDGE_BASE_CONFIG_FILE") or configuration.find())
+    register = register_path()
+    layout = document.get("layout") or {}
+    name = chosen_name(intake_name, layout, root)
+
+    if dry_run:
+        return planned(document, root, register, name)
+
+    with migration_lock(name):
+        # Another run may have finished while this one waited to start.
+        document, root = configuration.load()
+
+        return migrated(document, root, register, name)
+
+
+def planned(document, root, register, name):
+    layout, source, state, target = plan(document, root, name)
+    kept, sources = folders_kept(document)
+    numbers = itertools.count(next_number(source, target))
+
+    return [f"would claim {target} for this knowledge base",
+            f"would rename {made_opaque(source, kept, numbers, sources, {}, rename=False)} entr(ies) "
+            "to names that carry nothing",
+            f"would move {count_entries(source)} entr(ies) from {source} to {target}",
+            f"would rewrite {register} to keep intake there"]
+
+
+def migrated(document, root, register, name):
+    layout, source, state, target = plan(document, root, name)
+
+    if configuration.keeps_intake_in_state(layout) and not count_entries(source):
+        return Migration(target, register, 0, 0, False)
+
+    preflight(source, target, register)
+    files = count_files(source)
+    kept, sources = folders_kept(document)
+
+    try:
+        rewritten = rewrite_register(register, state)
+
+    except OSError as error:
+        raise Refused(f"{register} could not be rewritten ({error.strerror}); nothing was moved") from error
+
+    configuration.prepare_intake_directory({"layout": state}, root)
+    numbers = itertools.count(next_number(source, target))
+
+    try:
+        renamed = made_opaque(source, kept, numbers, sources, {})
+
+    except OSError as error:
+        raise Refused(f"an entry in {source} could not be renamed ({error.strerror}); the rest "
+                      "moves at the next run") from error
+
+    moved, left = move_entries(source, target, top=True)
+
+    if left:
+        raise Refused(f"moved {moved} entr(ies) to {target}; {left} could not be moved, because "
+                      "the name is taken there or the platform refused the rename; they stay in "
+                      f"{source} for the next run")
+
+    return Migration(target, register, renamed, moved, rewritten, files)
+
+
+def adopt():
+    """Claims the folder the register names for this repository, moving nothing."""
+    document, root = configuration.load()
+    layout = document.get("layout") or {}
+    name = layout.get("intake_name")
+
+    if configuration.intake_name_problem(name):
+        raise Refused("the register names no intake folder (layout.intake_name); nothing to adopt")
+
+    target = configuration.state_intake_directory({**layout, "intake": configuration.STATE_INTAKE,
+                                                   **{key: None for key in configuration.REPOSITORY_INTAKE_KEYS}},
+                                                  root, claimed=False)
+
+    if not target.is_dir():
+        raise Refused(f"{target} does not exist; nothing to adopt")
+
+    claimed = configuration.claimant(target)
+
+    if claimed is not None and configuration.names_this_repository(claimed, root):
+        raise Refused(f"{target} is already claimed for this repository; nothing to do")
+
+    configuration.establish_state_intake(target, root, adopt=True)
+
+    return [f"claimed {target} for this repository: {count_files(target) - 1} file(s) there, "
+            "none moved"]
+
+
+def count_files(source):
+    """The files beneath the inbox but its `.gitkeep`: names only."""
+    found = sum(len(names) for _, _, names in os.walk(source))
+
+    return found - (1 if (Path(source) / KEPT_IN_REPOSITORY).exists() else 0)
+
+
+def register_path():
+    return Path(os.environ.get("KNOWLEDGE_BASE_CONFIG_FILE") or configuration.find())
+
+
+def plan(document, root, name):
+    """(layout, source, state, target) for moving this register's intake,
+    refusing a folder that cannot be this knowledge base's. `state` is the
+    register's final layout: what it held but `inbox`, `processed` and an
+    `intake_id` key, which nothing reads, with `intake` and `intake_name`."""
     layout = document.get("layout") or {}
     source = repository_intake(layout, root)
-    name = chosen_name(intake_name, layout, root)
 
     if layout.get("intake_name") is not None and name != layout["intake_name"]:
         raise Refused(f"the register already names the intake folder {layout['intake_name']!r}; "
                       "renaming it is done by hand; nothing was moved")
 
-    claim = {"intake_name": name, "intake_id": layout.get("intake_id") or configuration.new_intake_id()}
-    state = {**layout, "intake": configuration.STATE_INTAKE, **claim}
+    state = {**layout, "intake": configuration.STATE_INTAKE, "intake_name": name}
 
-    for key in configuration.REPOSITORY_INTAKE_KEYS:
+    for key in (*configuration.REPOSITORY_INTAKE_KEYS, "intake_id"):
         state.pop(key, None)
 
     try:
@@ -123,40 +293,100 @@ def migrate(intake_name, dry_run):
     except configuration.ConfigurationError as refusal:
         raise Refused(f"{refusal} (with --intake-name); nothing was moved") from refusal
 
-    kept = {configuration.PROCESSED_FOLDER, "digests", *document["sources"]}
-    numbers = itertools.count(next_number(source, target))
+    return layout, source, state, target
 
-    if dry_run:
-        return [f"would claim {target} for this knowledge base",
-                f"would rename {made_opaque(source, kept, numbers, rename=False)} entr(ies) to "
-                "names that carry nothing",
-                f"would move {count_entries(source)} entr(ies) from {source} to {target}",
-                f"would rewrite {register} to keep intake there"]
 
-    rewrite_register(register, {**layout, **claim})
-    configuration.prepare_intake_directory({"layout": state}, root)
+def folders_kept(document):
+    sources = set(document.get("sources") or {})
+
+    return {configuration.PROCESSED_FOLDER, "digests", *sources}, sources
+
+
+def preflight(source, target, register):
+    """Refuses, before anything is written, a move this run could not finish or
+    a register it should not rewrite."""
+    refusal = raw_directory.ignore_refusal(target, "the intake directory")
+
+    if refusal:
+        raise Refused(f"{refusal}; nothing was moved")
+
+    if source.exists():
+        if not os.access(source, os.W_OK):
+            raise Refused(f"{source} cannot be renamed in; nothing was moved")
+
+        if os.stat(source).st_dev != os.stat(raw_directory.existing_ancestor(target)).st_dev:
+            raise Refused(f"the intake home is on another filesystem than {source}, so a move "
+                          "would copy files rather than rename them (XDG_STATE_HOME can place the "
+                          "intake home on the repository's filesystem, outside the repository); "
+                          "nothing was moved")
+
+    refusal = register_rewrite_refusal(register)
+
+    if refusal:
+        raise Refused(f"{refusal}; nothing was moved")
+
+
+def register_rewrite_refusal(register):
+    """Why the register cannot be rewritten, or None: it or its directory, where
+    the staged copy is written, is not writable."""
+    register = Path(register)
+
+    if not os.access(register, os.W_OK) or not os.access(register.parent, os.W_OK):
+        return f"{register} is not writable"
+
+    return None
+
+
+@contextlib.contextmanager
+def migration_lock(name):
+    """One migration of a knowledge base at a time: a lock file in the intake
+    home, created exclusively, removed when the run ends."""
+    home = configuration.intake_home()
 
     try:
-        renamed = made_opaque(source, kept, numbers)
+        configuration.make_private_directory(home)
 
     except OSError as error:
-        raise Refused(f"an entry in {source} could not be renamed ({error.strerror}); "
-                      f"{register} still names the in-repository intake; run again") from error
+        raise Refused(f"the intake home {home} could not be created ({error.strerror}); "
+                      "nothing was moved") from error
 
-    moved, left = move_entries(source, target, top=True)
+    lock = home / f".{name}.migrating"
 
-    if left:
-        raise Refused(f"moved {moved} entr(ies) to {target}; {left} could not be moved, because "
-                      "the name is taken there or the destination is on another filesystem, "
-                      f"so {register} still names the in-repository intake. Resolve those by "
-                      "hand and run again")
+    if not take(lock):
+        raise Busy("another session is moving this knowledge base's intake right now")
 
-    rewritten = rewrite_register(register, state)
+    try:
+        yield
 
-    return [f"renamed {renamed} entr(ies) to names that carry nothing",
-            f"moved {moved} entr(ies) from {source} to {target}",
-            f"rewrote {register} to keep intake there" if rewritten
-            else f"{register} already keeps intake there"]
+    finally:
+        with contextlib.suppress(OSError):
+            lock.unlink()
+
+
+def take(lock):
+    """Whether this run created the lock; a stale one is replaced once."""
+    for _ in range(2):
+        try:
+            os.close(os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
+            return True
+
+        except FileExistsError:
+            try:
+                stale = time.time() - os.stat(lock).st_mtime > LOCK_STALE_SECONDS
+
+            except OSError:
+                stale = False
+
+            if not stale:
+                return False
+
+            with contextlib.suppress(OSError):
+                lock.unlink()
+
+        except OSError as error:
+            raise Refused(f"the lock {lock} could not be made ({error.strerror}); nothing was moved") from error
+
+    return False
 
 
 def repository_intake(layout, root):
@@ -165,6 +395,12 @@ def repository_intake(layout, root):
     inbox = layout.get("inbox") or configuration.DEFAULT_INBOX
     source = configuration.path_within(root, inbox)
     processed = layout.get("processed")
+
+    if source != configuration.path_within(root, configuration.DEFAULT_INBOX):
+        raise Refused(f'the register\'s "layout.inbox" is {inbox!r}; the register is rewritten before '
+                      f"anything moves, and a resumed run looks for what is left in "
+                      f"{configuration.DEFAULT_INBOX}/, so rename it to {configuration.DEFAULT_INBOX}/ "
+                      "and its layout.inbox with it first; nothing was moved")
 
     if processed is not None and \
             configuration.path_within(root, processed) != source / configuration.PROCESSED_FOLDER:
@@ -202,9 +438,11 @@ def next_number(*trees):
     return highest + 1
 
 
-def made_opaque(directory, kept, numbers, rename=True, top=True):
+def made_opaque(directory, kept, numbers, sources, pairs, rename=True, top=True):
     """How many entries beneath `directory` are (or, without `rename`, would be)
-    renamed in place to a name that carries nothing. Nothing is opened."""
+    renamed in place to a name that carries nothing. Files in a source's folder
+    sharing a stem share a number (`pairs`, keyed by folder and stem). Nothing is
+    opened."""
     renamed = 0
 
     try:
@@ -212,6 +450,8 @@ def made_opaque(directory, kept, numbers, rename=True, top=True):
 
     except FileNotFoundError:
         return 0
+
+    in_a_source = os.path.basename(directory) in sources
 
     for entry in entries:
         if (top and entry.name == KEPT_IN_REPOSITORY) or entry.name in UNCHANGED_FILES:
@@ -225,17 +465,37 @@ def made_opaque(directory, kept, numbers, rename=True, top=True):
                 renamed += 1
 
                 if rename:
-                    os.rename(entry.path, path)
+                    rename_onto_nothing(entry.path, path)
 
-            renamed += made_opaque(path if rename else entry.path, kept, numbers, rename, top=False)
+            renamed += made_opaque(path if rename else entry.path, kept, numbers, sources, pairs,
+                                   rename, top=False)
+            continue
 
-        elif not OPAQUE_FILE.fullmatch(entry.name):
-            renamed += 1
+        stem = os.path.splitext(entry.name)[0]
 
-            if rename:
-                os.rename(entry.path, os.path.join(directory, opaque_file_name(entry.name, next(numbers))))
+        if OPAQUE_FILE.fullmatch(entry.name) or (in_a_source and ADAPTER_NAME.fullmatch(stem)):
+            continue
+
+        if in_a_source:
+            number = pairs.setdefault((os.path.basename(directory), stem), next(numbers))
+        else:
+            number = next(numbers)
+
+        renamed += 1
+
+        if rename:
+            rename_onto_nothing(entry.path, os.path.join(directory, opaque_file_name(entry.name, number)))
 
     return renamed
+
+
+def rename_onto_nothing(source, destination):
+    """`os.rename`, refusing a destination that exists on every platform alike:
+    POSIX would replace it silently where Windows raises."""
+    if os.path.lexists(destination):
+        raise FileExistsError(17, "the new name is taken", destination)
+
+    os.rename(source, destination)
 
 
 def opaque_file_name(name, number):
@@ -285,7 +545,7 @@ def move_entries(source, target, top=False):
             continue
 
         try:
-            os.rename(entry.path, destination)
+            rename_onto_nothing(entry.path, destination)
             moved += 1
 
         except OSError:

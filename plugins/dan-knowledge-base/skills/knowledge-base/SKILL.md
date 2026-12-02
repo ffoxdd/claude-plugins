@@ -36,19 +36,24 @@ notes/.sync-state     per-source watermarks — committed
 `$XDG_STATE_HOME/knowledge-base/` when that is set, else
 `~/.local/state/knowledge-base/` (`%LOCALAPPDATA%\knowledge-base\` on
 Windows), one folder per knowledge base, named by the register's
-`layout.intake_name` and claimed by the random `layout.intake_id` its marker
-file holds, so two knowledge bases never share one. The register declares it
+`layout.intake_name` and claimed by a marker holding the repository root's path,
+never committed, so two knowledge bases never share one and every clone writes
+the same register. The register declares it
 with `"intake": "state"`. Nothing working inside a project reaches it by a
 relative path or a recursive search. `python3 <SKILL_DIR>/scripts/raw_directory.py`
 prints it for the knowledge base around the working directory.
 
 A register without `"intake": "state"` keeps intake in the repository instead, at
 `layout.inbox` (`inbox/`, its processed folder `inbox/processed/`), git-ignored.
-Such a knowledge base moves out with the plugin's `scripts/migrate_intake.py`,
-run from inside it: it claims the folder, renames every entry across without
-opening one, then rewrites the register, and running it again finishes a move
-that stopped part-way. It refuses a folder another knowledge base claimed;
-`--intake-name` chooses another. A migrated file's description is gone from its
+Such a knowledge base moves out by itself at session start, which says where
+intake went and to commit `.knowledge-base.json` (commit it), unless
+its layout declares `"intake": "repository"`, which keeps it in the repository.
+The plugin's `scripts/migrate_intake.py` does the same by hand, from inside it: it
+rewrites the register, claims the folder and renames every entry across
+without opening one, and running it again, or the next session start, finishes
+a move that stopped part-way. It refuses a folder another repository claimed:
+`--intake-name` chooses another, and `--adopt` claims it for this repository
+when it is the same knowledge base, moved or renamed. A migrated file's description is gone from its
 name (`20260301_migrated-7.md`), so the covered gate reads the file to say what
 it is.
 

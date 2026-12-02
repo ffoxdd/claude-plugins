@@ -42,7 +42,6 @@ bug, so the config refuses to be absent quietly.
 import json
 import os
 import re
-import secrets
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
 CONFIG_FILENAME = ".knowledge-base.json"
@@ -208,9 +207,14 @@ def path_within(root, value):
 
 
 # Where raw intake lives. A register that declares `"intake": "state"` keeps it
-# outside the repository, in `<intake home>/<intake_name>/`; one that does not
-# keeps it in the repository, at `layout.inbox`.
+# outside the repository, in `<intake home>/<intake_name>/`; one that does not,
+# or declares `"intake": "repository"`, keeps it in the repository, at
+# `layout.inbox`.
 STATE_INTAKE = "state"
+
+# Intake in the repository, exactly as a register without "intake" keeps it,
+# and declared so the session-start migration leaves it there.
+REPOSITORY_INTAKE = "repository"
 
 DEFAULT_INBOX = "inbox"
 
@@ -221,12 +225,15 @@ INTAKE_HOME_FOLDER = "knowledge-base"
 
 INTAKE_NAME = re.compile(r"[A-Za-z0-9._-]+")
 
-# Which knowledge base owns a folder in the intake home: a random identifier the
-# register holds as `layout.intake_id` and the folder holds in its claim marker.
-# It is not a path and says nothing about the knowledge base.
-INTAKE_ID = re.compile(r"[0-9a-f]{32}")
-
+# Which knowledge base owns a folder in the intake home: the marker holds the
+# resolved absolute path of its repository root, the directory holding the
+# register. It lives only in the owner-only intake home and is never committed,
+# so the register's migrated form is the same in every clone.
 CLAIM_MARKER = ".intake-claim"
+
+ADOPT_HINT = ("choose another layout.intake_name, or, if this is the same knowledge base "
+              "(the repository was moved or renamed, or the folder predates the marker), "
+              "run migrate_intake.py --adopt")
 
 # The members only an in-repository layout reads; a state layout fixes both.
 REPOSITORY_INTAKE_KEYS = ("inbox", "processed")
@@ -294,24 +301,12 @@ def keeps_intake_in_state(layout):
     return isinstance(layout, dict) and layout.get("intake") == STATE_INTAKE
 
 
-def new_intake_id():
-    return secrets.token_hex(16)
-
-
 def intake_layout_problem(layout):
-    if "intake_id" in layout and not (isinstance(layout["intake_id"], str)
-                                      and INTAKE_ID.fullmatch(layout["intake_id"])):
-        if isinstance(layout["intake_id"], str) and layout["intake_id"].startswith("<"):
-            return ('declares "layout.intake_id" as the example\'s placeholder; scaffold.py or '
-                    "migrate_intake.py writes a real one, never copied from another register")
-
-        return 'declares a "layout.intake_id" that is not 32 lowercase hexadecimal digits'
-
-    if "intake" not in layout:
+    if layout.get("intake", REPOSITORY_INTAKE) == REPOSITORY_INTAKE:
         return None
 
     if layout["intake"] != STATE_INTAKE:
-        return f'declares a "layout.intake" other than "{STATE_INTAKE}"'
+        return f'declares a "layout.intake" other than "{STATE_INTAKE}" or "{REPOSITORY_INTAKE}"'
 
     declared = [key for key in REPOSITORY_INTAKE_KEYS if layout.get(key) is not None]
 
@@ -323,9 +318,6 @@ def intake_layout_problem(layout):
 
     if problem:
         return f'declares a "layout.intake_name" that {problem}'
-
-    if "intake_id" not in layout:
-        return 'declares "layout.intake": "state" without the "layout.intake_id" that claims its folder'
 
     return None
 
@@ -344,7 +336,9 @@ def intake_directory(document, root):
     return state_intake_directory(layout, root)
 
 
-def state_intake_directory(layout, root):
+def state_intake_directory(layout, root, claimed=True):
+    """`<intake home>/<intake_name>`, confined; and, unless `claimed` is False,
+    refused when its marker names another repository."""
     problem = intake_layout_problem(layout)
 
     if problem:
@@ -366,7 +360,7 @@ def state_intake_directory(layout, root):
             f"the intake directory {directory} lies inside the knowledge base at {root}; "
             "a state intake is kept outside every repository")
 
-    refusal = claim_problem(directory, layout["intake_id"])
+    refusal = claim_problem(directory, root) if claimed else None
 
     if refusal:
         raise ConfigurationError(refusal)
@@ -374,37 +368,60 @@ def state_intake_directory(layout, root):
     return directory
 
 
-def claim_problem(directory, intake_id):
-    """Why the folder cannot be this knowledge base's intake directory, or None:
-    it is absent, empty, or holds this knowledge base's claim marker. A folder
-    another knowledge base claimed, or one holding files and no claim, is
-    refused, since sharing it would mix two knowledge bases' raw intake."""
+def claim_problem(directory, root):
+    """Why the folder cannot be the intake directory of the repository at `root`,
+    or None: it is absent, empty, or its marker names this repository
+    (`names_this_repository`). A folder whose marker names another path, or one
+    holding files and no marker, is refused, since sharing it would mix two
+    knowledge bases' raw intake."""
     directory = Path(directory)
 
     if not directory.exists():
         return None
 
-    marker = directory / CLAIM_MARKER
-
     try:
-        claimed = marker.read_text(encoding="utf-8").strip() if marker.is_file() else None
+        claimed = claimant(directory)
         occupied = any(directory.iterdir())
 
     except OSError as error:
         return f"the intake directory {directory} cannot be read: {error.strerror}"
 
-    if claimed == intake_id:
+    if claimed is not None and names_this_repository(claimed, root):
         return None
 
     if claimed is not None:
-        return (f"the intake directory {directory} belongs to another knowledge base; "
-                "choose another layout.intake_name")
+        return f"the intake directory {directory} belongs to another knowledge base; {ADOPT_HINT}"
 
     if occupied:
-        return (f"the intake directory {directory} holds files but no claim from this "
-                "knowledge base; choose another layout.intake_name")
+        return f"the intake directory {directory} holds files but no claim; {ADOPT_HINT}"
 
     return None
+
+
+def claimant(directory):
+    """The text the folder's claim marker holds, or None when it has none."""
+    marker = Path(directory) / CLAIM_MARKER
+
+    return marker.read_text(encoding="utf-8").strip() if marker.is_file() else None
+
+
+def names_this_repository(claimed, root):
+    """Whether a marker's text names the repository at `root`: the same path as
+    the platform spells it (`os.path.normcase`, which ignores case on Windows),
+    or, where the path exists, the same directory by identity, which is how a
+    case-insensitive filesystem elsewhere (macOS by default) and a link compare.
+    Anything else — another path, the identifier an earlier version wrote — is
+    another repository."""
+    root = Path(root).resolve()
+
+    if os.path.normcase(os.path.normpath(claimed)) == os.path.normcase(str(root)):
+        return True
+
+    try:
+        return os.path.isabs(claimed) and os.path.samefile(claimed, root)
+
+    except (OSError, ValueError):
+        return False
 
 
 def intake_path(document, root, relative):
@@ -438,14 +455,15 @@ def prepare_intake_directory(document, root):
     layout = document.get("layout")
 
     if keeps_intake_in_state(layout):
-        establish_state_intake(directory, layout["intake_id"])
+        establish_state_intake(directory, root)
 
     return directory
 
 
-def establish_state_intake(directory, intake_id):
+def establish_state_intake(directory, root, adopt=False):
     """Create the folder and the intake home above it, owner-only, and write the
-    claim marker if it is not there. A failure is a ConfigurationError naming
+    claim marker naming the repository at `root` if it is not there, or, with
+    `adopt`, over whatever it holds. A failure is a ConfigurationError naming
     the folder."""
     directory = Path(directory)
 
@@ -455,8 +473,8 @@ def establish_state_intake(directory, intake_id):
 
         marker = directory / CLAIM_MARKER
 
-        if not marker.exists():
-            marker.write_text(intake_id + "\n", encoding="utf-8")
+        if adopt or not marker.exists():
+            marker.write_text(str(Path(root).resolve()) + "\n", encoding="utf-8")
 
     except OSError as error:
         raise ConfigurationError(

@@ -18,11 +18,18 @@ When the register requires a session variable this session lacks, it says in
 one line that a sync cannot run here. It also applies the register's
 `layout.retention_days`, when it sets one, by
 running `retention.py`, and reports a deletion or a refusal in one line. A run
-that deleted nothing says nothing. And when the register keeps intake outside
-the repository but the repository's `inbox/` still holds anything besides its
-`.gitkeep`, it says how many entries are there, never their names, and how to
-move them: no guard reads a state-layout register as holding intake in the
-repository.
+that deleted nothing says nothing.
+
+**A knowledge base whose register keeps intake in the repository is migrated
+here**, first, by the same `migrate_intake.migrate` the script runs: renamed and
+moved without a file opened, and said in one line — where intake went, how many
+files, and to commit `.knowledge-base.json` — never an entry's name. A check that
+stops it, before anything is written, leaves the in-repository layout working
+and says why in one line, with the command to run by hand and the opt-out. A
+register declaring `"intake": "repository"` is left where it is; one on the
+state layout costs one listing of `inbox/`, and an entry still there (a move
+that stopped part-way, a file dropped there by habit) is moved the same way,
+before retention runs.
 
 It installs nothing. `slack-client` ships in the plugin's own bin/, which Claude
 Code puts on PATH for every installed plugin, so it resolves by name in the
@@ -43,6 +50,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import configuration
 import fathom_credential
 import mail_cache
+import migrate_intake
 import notion_credential
 import retention
 
@@ -91,11 +99,11 @@ def main():
         report_broken_register(error)
         return
 
+    document, root, cleanups = migration_note(document, root)
     adapters = declared_adapters(document)
     refusal = session_note(document)
-    cleanups = clear_superseded_links() if adapters else []
+    cleanups.extend(clear_superseded_links() if adapters else [])
     cleanups.extend(retention_report(document, root))
-    cleanups.extend(stranded_intake_note(document, root))
 
     if refusal:
         report(cleanups + [refusal])
@@ -151,27 +159,57 @@ def retention_report(document, root):
     return [outcome.line]
 
 
-def stranded_intake_note(document, root):
-    """One line when a state-layout knowledge base still holds entries in its
-    repository's `inbox/`, counted and never named."""
-    if not configuration.keeps_intake_in_state(document.get("layout")):
-        return []
+def migration_note(document, root):
+    """(document, root, notes) after moving an in-repository intake out of the
+    repository, re-read when it moved; the notes say what happened. A failure of
+    any kind is one line, never a broken session. A register on the state layout
+    costs one listing of the repository's `inbox/`, and runs the migration only
+    when that still holds an entry: a move that stopped part-way, or a file
+    dropped there by habit."""
+    layout = document.get("layout") or {}
 
-    stranded = Path(root) / configuration.DEFAULT_INBOX
+    if layout.get("intake") == configuration.REPOSITORY_INTAKE:
+        return document, root, []
+
+    if configuration.keeps_intake_in_state(layout) and not inbox_holds_anything(root):
+        return document, root, []
+
+    script = Path(__file__).resolve().parent / "migrate_intake.py"
+    remedy = (f"To move it by hand, run python3 {script} from the repository; to keep it there, "
+              f'add "intake": "{configuration.REPOSITORY_INTAKE}" to the register\'s layout.')
 
     try:
-        count = sum(1 for entry in stranded.iterdir() if entry.name != ".gitkeep")
+        outcome = migrate_intake.migrate()
+        document, root = configuration.load()
+
+    except migrate_intake.Busy:
+        return document, root, ["another session is moving this knowledge base's intake out of the "
+                                "repository right now."]
+
+    except (migrate_intake.Refused, configuration.ConfigurationError) as refusal:
+        return document, root, [f"intake stays in the repository: {refusal}. {remedy}"]
+
+    except Exception as error:  # noqa: BLE001 — a traceback could name an intake file
+        return document, root, [f"intake stays in the repository: the move stopped on "
+                                f"{type(error).__name__}. {remedy}"]
+
+    if not outcome.changed_anything:
+        return document, root, []
+
+    commit = f"; commit {outcome.register.name}" if outcome.rewritten else ""
+
+    return document, root, [f"intake moved out of the repository to {outcome.target}: {outcome.files} "
+                            f"file(s), {outcome.renamed} name(s) made to carry nothing{commit}."]
+
+
+def inbox_holds_anything(root):
+    """Whether the repository's `inbox/` holds an entry besides its `.gitkeep`:
+    one listing, no walk."""
+    try:
+        return any(entry.name != ".gitkeep" for entry in os.scandir(Path(root) / configuration.DEFAULT_INBOX))
 
     except OSError:
-        return []
-
-    if not count:
-        return []
-
-    return [f"this knowledge base keeps raw intake outside the repository, but its "
-            f"{configuration.DEFAULT_INBOX}/ still holds {count} entr{'y' if count == 1 else 'ies'}, "
-            "which no guard treats as intake there; move them with the plugin's "
-            "scripts/migrate_intake.py."]
+        return False
 
 
 def report_broken_register(error):

@@ -14,13 +14,14 @@ A new knowledge base keeps its raw intake outside the repository, in
 repository's directory unless `--intake-name` names it: nothing working inside
 a project reaches it by a relative path or a recursive search, and fetching
 something stays an act with no publication consequences. The folder is created
-readable by its owner alone and claimed for this knowledge base by a random
-`layout.intake_id` the register and the folder's marker both hold. A folder
-another knowledge base claimed, or one holding files and no claim, is refused
-before anything is written, dry run included: choose another `--intake-name`.
+readable by its owner alone and claimed for this repository by a marker holding
+the repository root's path, never committed. A folder another repository
+claimed, or one holding files and no claim, is refused before anything is
+written, dry run included: choose another `--intake-name`.
 
-A repository whose register already keeps intake in the repository is scaffolded
-as one: there the one rule worth more than the rest is the gitignore entry,
+A register declaring `"intake": "repository"` keeps intake in the repository and
+out of the session-start migration. A repository whose register already keeps
+intake in the repository is scaffolded as one: there the one rule worth more than the rest is the gitignore entry,
 written before the inbox directory exists, so there is never a window in which
 the directory is present and unignored.
 """
@@ -75,12 +76,11 @@ WATERMARKS = """\
 # The format of each value is declared per source in .knowledge-base.json.
 """
 
-def state_register(intake_name, intake_id):
+def state_register(intake_name):
     return {
         "layout": {
             "intake": configuration.STATE_INTAKE,
             "intake_name": intake_name,
-            "intake_id": intake_id,
             "scratch": "scratch",
             "notes": "notes",
             "watermarks": "notes/.sync-state",
@@ -186,21 +186,20 @@ def state_steps(root, intake_name, layout):
     if problem:
         raise configuration.ConfigurationError(f"the intake name {name!r} {problem}")
 
-    intake_id = layout.get("intake_id") or configuration.new_intake_id()
     intake = configuration.intake_home() / name
-    refusal = configuration.claim_problem(intake, intake_id)
+    refusal = configuration.claim_problem(intake, root)
 
     if refusal:
         raise configuration.ConfigurationError(f"{refusal} (with --intake-name)")
 
-    # The register holds the id before the folder's marker does, so a run that
-    # fails after the claim is re-run with the same id.
+    # The register is written before the folder is claimed, so a run that fails
+    # after the claim is re-run against the same register.
     return [
         (root / ".gitignore", {"kind": "gitignore", "blocks": STATE_INTAKE_BLOCKS}),
-        (root / CONFIG_FILENAME, {"kind": "json", "body": state_register(name, intake_id),
+        (root / CONFIG_FILENAME, {"kind": "json", "body": state_register(name),
                                   "note": "declares no sources yet"}),
         (intake / configuration.PROCESSED_FOLDER,
-         {"kind": "private directory", "intake_id": intake_id,
+         {"kind": "private directory", "root": root,
           "note": "raw intake, outside the repository, owner-only"}),
         (root / "scratch" / ".gitkeep", {"kind": "empty", "note": "keeps a gitignored scratch/ tracked"}),
         (root / "notes", {"kind": "directory"}),
@@ -244,7 +243,7 @@ def apply_one(target, detail):
         return
 
     if kind == "private directory":
-        configuration.establish_state_intake(target.parent, detail["intake_id"])
+        configuration.establish_state_intake(target.parent, detail["root"])
         configuration.make_private_directory(target)
 
         return

@@ -34,7 +34,9 @@ PLUGIN = "dan-knowledge-base"
 
 
 def register(**sources):
-    return {"layout": {"notes": "notes"}, "sources": sources}
+    """A register keeping intake in the repository, declared so session start
+    leaves it there."""
+    return {"layout": {"notes": "notes", "intake": "repository"}, "sources": sources}
 
 
 def write_register(directory, document):
@@ -319,7 +321,11 @@ class RegisterShapeTest(unittest.TestCase):
                       self.provision(layout={"retention_days": "ninety"}))
 
     def test_a_null_layout_is_no_layout(self):
-        self.assertEqual(self.provision(layout=None), "")
+        """It keeps intake in the repository by default, so session start moves it."""
+        note = self.provision(layout=None)
+
+        self.assertNotIn('"layout"', note)
+        self.assertIn("intake moved out of the repository", note)
 
     def test_a_null_session_is_refused_rather_than_read_as_absent(self):
         result = self.export(session=None)
@@ -425,7 +431,8 @@ class RetentionTest(unittest.TestCase):
         self.root = Path(self.directory.name).resolve()
         self.processed = self.root / "inbox" / "processed"
         self.processed.mkdir(parents=True)
-        self.layout = {"inbox": "inbox", "processed": "inbox/processed", "retention_days": 30}
+        self.layout = {"inbox": "inbox", "processed": "inbox/processed", "retention_days": 30,
+                       "intake": "repository"}
         self.write_layout()
 
     def tearDown(self):

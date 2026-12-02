@@ -42,12 +42,14 @@ outside every repository, in one per-user home —
 `$XDG_STATE_HOME/knowledge-base/<name>/`, else
 `~/.local/state/knowledge-base/<name>/`, or `%LOCALAPPDATA%\knowledge-base\<name>\`
 on Windows — so nothing working inside a project reaches it by a relative path
-or a recursive search. Each folder is claimed by a random `layout.intake_id`
-its marker file holds, so two knowledge bases never share one, and a file there
+or a recursive search. Each folder's marker names the repository that claimed
+it, so two knowledge bases never share one, and a file there
 is named by ids and dates, never a title, so a listing of it reveals nothing.
 A knowledge base whose register keeps intake in the repository (`layout.inbox`,
-git-ignored) keeps working as it is, and moves out with
-`scripts/migrate_intake.py`, run from inside it; a migrated file's description
+git-ignored) moves out by itself at the next session start, which says so and
+to commit `.knowledge-base.json`, unless its layout declares
+`"intake": "repository"`; `scripts/migrate_intake.py` does the same by hand. A
+migrated file's description
 is gone from its name (`20260301_migrated-7.md`), and the covered gate reads the
 file to say what it is. The plugin carries the method — intake
 lifecycle, the note types that decide how each file is updated, watermark

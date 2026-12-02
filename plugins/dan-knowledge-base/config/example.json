@@ -4,7 +4,6 @@
   "layout": {
     "intake": "state",
     "intake_name": "example-knowledge-base",
-    "intake_id": "<32 lowercase hex digits that scaffold.py or migrate_intake.py writes; never copy one from another register>",
     "retention_days": 90,
     "notes": "notes",
     "watermarks": "notes/.sync-state"

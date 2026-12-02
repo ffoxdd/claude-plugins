@@ -15,10 +15,12 @@ import contextlib
 import io
 import json
 import os
+import shutil
 import stat
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 import uuid
 from datetime import datetime
@@ -35,19 +37,18 @@ import configuration  # noqa: E402
 OLD = 40 * 24 * 60 * 60
 
 
-INTAKE_ID = "0123456789abcdef0123456789abcdef"
-
-OTHER_ID = "fedcba9876543210fedcba9876543210"
+# A repository that is not the case's own, as a claim marker names it.
+OTHER_REPOSITORY = str(Path(tempfile.gettempdir()).resolve() / "another-repository")
 
 
 def state_layout(name="sample-kb", **extra):
-    return {"intake": "state", "intake_name": name, "intake_id": INTAKE_ID, "notes": "notes", **extra}
+    return {"intake": "state", "intake_name": name, "notes": "notes", **extra}
 
 
-def claim(folder, intake_id=INTAKE_ID):
-    """The folder as a knowledge base that claimed it leaves it."""
+def claim(folder, owner):
+    """The folder as the repository at `owner` leaves it once it claimed it."""
     folder.mkdir(parents=True, exist_ok=True)
-    (folder / ".intake-claim").write_text(intake_id + "\n", encoding="utf-8")
+    (folder / ".intake-claim").write_text(str(owner) + "\n", encoding="utf-8")
 
 
 class StateHomeCase(unittest.TestCase):
@@ -191,7 +192,7 @@ class ResolverTest(StateHomeCase):
         self.assertIn("not directly under the intake home", str(raised.exception))
 
     def test_a_folder_claimed_by_another_knowledge_base_is_refused(self):
-        claim(self.home / "sample-kb", OTHER_ID)
+        claim(self.home / "sample-kb", OTHER_REPOSITORY)
 
         with self.assertRaises(configuration.ConfigurationError) as raised:
             self.resolve(state_layout())
@@ -211,23 +212,57 @@ class ResolverTest(StateHomeCase):
 
         self.assertIn("holds files but no claim", str(raised.exception))
 
-    def test_a_state_layout_without_an_intake_id_is_refused(self):
-        layout = state_layout()
-        del layout["intake_id"]
-        self.write(layout)
+    def test_a_register_carrying_an_intake_id_is_accepted_and_the_key_ignored(self):
+        self.write(state_layout(intake_id="0123456789abcdef0123456789abcdef"))
 
-        with self.assertRaises(configuration.ConfigurationError) as raised:
-            configuration.load(self.root)
+        document, root = configuration.load(self.root)
 
-        self.assertIn('"layout.intake_id"', str(raised.exception))
+        self.assertEqual(configuration.intake_directory(document, root), self.home / "sample-kb")
 
-    def test_the_example_registers_placeholder_is_refused_by_name(self):
+    def test_the_example_register_loads(self):
         example = json.loads((support.plugin_root(PLUGIN) / "config" / "example.json").read_text(encoding="utf-8"))
 
-        self.assertIn("example's placeholder", configuration.layout_problem(example["layout"]))
-
-        example["layout"]["intake_id"] = INTAKE_ID
         self.assertIsNone(configuration.layout_problem(example["layout"]))
+
+    def test_the_marker_holds_the_repository_root_and_nothing_else(self):
+        configuration.prepare_intake_directory({"layout": state_layout()}, self.root)
+
+        self.assertEqual((self.home / "sample-kb" / ".intake-claim").read_text(encoding="utf-8"),
+                         f"{self.root}\n")
+
+    def test_a_marker_naming_this_repository_another_way_is_this_repository(self):
+        """By identity where the path exists: the case on a filesystem that ignores
+        it, and a link to the root."""
+        folder = self.home / "sample-kb"
+        swapped = str(self.root).swapcase()
+        insensitive = os.path.exists(swapped) and os.path.samefile(swapped, self.root)
+        claim(folder, swapped)
+
+        if insensitive:
+            self.assertEqual(self.resolve(state_layout()), folder)
+        else:
+            with self.assertRaises(configuration.ConfigurationError):
+                self.resolve(state_layout())
+
+        link = self.base / "linked-repository"
+
+        try:
+            link.symlink_to(self.root, target_is_directory=True)
+
+        except OSError:
+            self.skipTest("this platform cannot create a symbolic link here")
+
+        claim(folder, link)
+        self.assertEqual(self.resolve(state_layout()), folder)
+
+    def test_a_marker_in_an_older_form_names_another_repository(self):
+        claim(self.home / "sample-kb", "0123456789abcdef0123456789abcdef")
+
+        with self.assertRaises(configuration.ConfigurationError) as raised:
+            self.resolve(state_layout())
+
+        self.assertIn("belongs to another knowledge base", str(raised.exception))
+        self.assertIn("migrate_intake.py --adopt", str(raised.exception))
 
     def test_a_state_home_inside_the_repository_is_refused(self):
         with mock.patch.dict(os.environ, {"XDG_STATE_HOME": str(self.root / "state")}):
@@ -340,7 +375,7 @@ class StateRetentionTest(StateHomeCase):
         self.intake = self.home / "sample-kb"
         self.processed = self.intake / "processed"
         self.processed.mkdir(parents=True)
-        claim(self.intake)
+        claim(self.intake, self.root)
         self.write(state_layout(retention_days=30))
 
     def aged(self, path, age):
@@ -356,7 +391,7 @@ class StateRetentionTest(StateHomeCase):
         recent = self.aged(self.processed / "recent.md", 0)
         unprocessed = self.aged(self.intake / "queued.md", OLD)
         other = self.aged(self.home / "other-kb" / "processed" / "old.md", OLD)
-        claim(self.home / "other-kb", OTHER_ID)
+        claim(self.home / "other-kb", OTHER_REPOSITORY)
         note = self.aged(self.root / "notes" / "old.md", OLD)
 
         result = self.run_script("retention.py")
@@ -383,7 +418,7 @@ class StateRetentionTest(StateHomeCase):
     def test_a_state_directory_linked_elsewhere_is_refused_loudly(self):
         elsewhere = self.base / "elsewhere"
         old = self.aged(elsewhere / "processed" / "old.md", OLD)
-        claim(elsewhere)
+        claim(elsewhere, self.root)
         self.write(state_layout("linked", retention_days=30))
 
         try:
@@ -415,7 +450,7 @@ class StateRetentionTest(StateHomeCase):
         self.assertTrue(old.exists())
 
     def test_session_start_reports_the_refusal(self):
-        self.write({"intake": "state", "intake_name": "..", "intake_id": INTAKE_ID, "retention_days": 30})
+        self.write({"intake": "state", "intake_name": "..", "retention_days": 30})
 
         result = self.run_script("provision.py", HOME=str(self.base))
 
@@ -429,7 +464,7 @@ class StrandedIntakeTest(StateHomeCase):
         return json.loads(result.stdout)["hookSpecificOutput"]["additionalContext"] \
             if result.stdout.strip() else ""
 
-    def test_entries_left_in_the_repository_inbox_are_counted_not_named(self):
+    def test_entries_left_in_the_repository_inbox_are_moved_and_counted_not_named(self):
         self.write(state_layout())
         inbox = self.root / "inbox"
         inbox.mkdir()
@@ -438,9 +473,10 @@ class StrandedIntakeTest(StateHomeCase):
 
         note = self.provision()
 
-        self.assertIn("still holds 1 entry", note)
-        self.assertIn("migrate_intake.py", note)
+        self.assertIn("1 file(s)", note)
+        self.assertNotIn("commit", note)
         self.assertNotIn("NAME-MARKER", note)
+        self.assertEqual([path.name for path in inbox.iterdir()], [".gitkeep"])
 
     def test_an_empty_inbox_or_an_in_repository_layout_says_nothing(self):
         inbox = self.root / "inbox"
@@ -451,7 +487,7 @@ class StrandedIntakeTest(StateHomeCase):
         self.assertEqual(self.provision(), "")
 
         (inbox / "queued.md").write_text("synthetic", encoding="utf-8")
-        self.write({"inbox": "inbox"})
+        self.write({"inbox": "inbox", "intake": "repository"})
 
         self.assertEqual(self.provision(), "")
 
@@ -495,7 +531,7 @@ class StateScaffoldTest(StateHomeCase):
         self.assertFalse(self.state.exists())
 
     def test_a_folder_another_knowledge_base_claimed_is_refused(self):
-        claim(self.home / "repository", OTHER_ID)
+        claim(self.home / "repository", OTHER_REPOSITORY)
 
         for arguments in (("--dry-run",), ()):
             with self.subTest(arguments=arguments):
@@ -512,7 +548,7 @@ class StateScaffoldTest(StateHomeCase):
         layout = json.loads((self.root / ".knowledge-base.json").read_text(encoding="utf-8"))["layout"]
         self.assertEqual(layout["intake_name"], "repository-2")
         self.assertEqual((self.home / "repository-2" / ".intake-claim").read_text(encoding="utf-8").strip(),
-                         layout["intake_id"])
+                         str(self.root))
 
     def test_an_unclaimed_folder_holding_files_is_refused(self):
         (self.home / "repository").mkdir(parents=True)
@@ -523,7 +559,7 @@ class StateScaffoldTest(StateHomeCase):
         self.assertEqual(result.returncode, 1)
         self.assertIn("holds files but no claim", result.stderr)
 
-    def test_a_run_failing_after_the_claim_is_re_run_with_the_same_id(self):
+    def test_a_run_failing_after_the_claim_is_re_run(self):
         (self.root / "scratch").write_text("a file where a folder goes", encoding="utf-8")
 
         self.assertEqual(self.scaffold().returncode, 1)
@@ -532,9 +568,8 @@ class StateScaffoldTest(StateHomeCase):
         result = self.scaffold()
 
         self.assertEqual(result.returncode, 0, result.stderr)
-        layout = json.loads((self.root / ".knowledge-base.json").read_text(encoding="utf-8"))["layout"]
         self.assertEqual((self.home / "repository" / ".intake-claim").read_text(encoding="utf-8").strip(),
-                         layout["intake_id"])
+                         str(self.root))
 
     def test_re_running_keeps_the_claim(self):
         self.scaffold()
@@ -635,12 +670,10 @@ class MigrationTest(StateHomeCase):
         self.assertEqual(len(set(moved.values())), len(moved))
         self.assertEqual(sorted(path.name for path in self.inbox.iterdir()), [".gitkeep"])
         layout = self.register_layout()
-        self.assertEqual({key: layout[key] for key in layout if key != "intake_id"},
-                         {"notes": "notes", "retention_days": 90, "intake": "state",
-                          "intake_name": "repository"})
-        self.assertRegex(layout["intake_id"], r"^[0-9a-f]{32}$")
+        self.assertEqual(layout, {"notes": "notes", "retention_days": 90, "intake": "state",
+                                  "intake_name": "repository"})
         self.assertEqual((self.target / ".intake-claim").read_text(encoding="utf-8").strip(),
-                         layout["intake_id"])
+                         str(self.root))
         document, root = configuration.load(self.root)
         self.assertEqual(configuration.intake_directory(document, root), self.target)
         self.assertNotIn(self.MARKER, result.stdout + result.stderr)
@@ -690,7 +723,7 @@ class MigrationTest(StateHomeCase):
             with self.assertRaises(Interrupted):
                 migrate_intake.main([])
 
-        self.assertEqual(self.register_layout()["inbox"], "inbox")
+        self.assertEqual(self.register_layout()["intake"], "state")
 
         result = self.migrate()
 
@@ -698,30 +731,27 @@ class MigrationTest(StateHomeCase):
         self.assertAllMovedOpaquely()
         self.assertEqual(self.register_layout()["intake"], "state")
 
-    def test_a_name_taken_at_the_destination_stops_the_rewrite(self):
-        """A run that stopped part-way left its claim in the register and the folder;
-        a file where a kept directory goes cannot be merged into."""
-        self.write({"inbox": "inbox", "processed": "inbox/processed", "notes": "notes",
-                    "intake_name": "repository", "intake_id": INTAKE_ID}, sources={"chat": {"adapter": None}})
-        claim(self.target)
+    def test_a_name_taken_at_the_destination_is_left_for_the_next_run(self):
+        """A file where a kept directory goes cannot be merged into; the register is
+        already in its final form, and the next run moves the rest."""
+        claim(self.target, self.root)
         (self.target / "processed").write_text("not a folder", encoding="utf-8")
 
         result = self.migrate()
 
         self.assertEqual(result.returncode, 1)
         self.assertIn("1 could not be moved", result.stderr)
-        self.assertEqual(self.register_layout()["inbox"], "inbox")
+        self.assertEqual(self.register_layout()["intake"], "state")
         self.assertTrue((self.inbox / "processed").is_dir())
 
         (self.target / "processed").unlink()
         result = self.migrate()
 
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(self.register_layout()["intake_id"], INTAKE_ID)
         self.assertAllMovedOpaquely()
 
     def test_a_folder_another_knowledge_base_claimed_is_refused(self):
-        claim(self.target, OTHER_ID)
+        claim(self.target, OTHER_REPOSITORY)
         (self.target / "theirs.md").write_text("another knowledge base's intake", encoding="utf-8")
         before = self.config.read_text(encoding="utf-8")
 
@@ -759,7 +789,7 @@ class MigrationTest(StateHomeCase):
 
         self.assertEqual(result.returncode, 1)
         self.assertNotIn("Traceback", result.stderr)
-        self.assertIn("could not be created or claimed", result.stderr)
+        self.assertIn("could not be created", result.stderr)
         self.assertTrue((self.inbox / "chat" / "C001.md").exists())
 
     def test_a_processed_directory_elsewhere_is_refused(self):
@@ -773,8 +803,8 @@ class MigrationTest(StateHomeCase):
 
     def test_never_opens_an_intake_file(self):
         """Run in-process with every way of opening a file refused for a path in
-        either intake directory but the claim marker: renaming and moving must not
-        need one."""
+        either intake directory but the claim marker and the run's lock: renaming
+        and moving must not need one."""
         sys.path.insert(0, str(support.plugin_root(PLUGIN) / "scripts"))
         import migrate_intake
 
@@ -784,7 +814,8 @@ class MigrationTest(StateHomeCase):
         def refusing(real):
             def opener(file, *arguments, **options):
                 if isinstance(file, (str, os.PathLike)) and os.fspath(file).startswith(guarded) \
-                        and Path(os.fspath(file)).name != ".intake-claim":
+                        and Path(os.fspath(file)).name != ".intake-claim" \
+                        and not Path(os.fspath(file)).name.endswith(".migrating"):
                     opened.append(os.fspath(file))
                     raise PermissionError(f"opened {file}")
 
@@ -894,3 +925,410 @@ class OpaqueNameTest(unittest.TestCase):
 
         self.assertOpaque(intake, result)
         self.assertEqual(sorted(path.name for path in intake.iterdir()), [".intake-claim", "export.md"])
+
+
+class AutomaticMigrationTest(StateHomeCase):
+    """Session start moves an in-repository intake out by itself, with the
+    migration script's own code: counts only, the in-repository layout left
+    working whenever anything stops it, and one run at a time."""
+
+    MARKER = "TITLE-MARKER"
+    BY_HAND = "To move it by hand, run python3"
+
+    def setUp(self):
+        super().setUp()
+        self.inbox = self.root / "inbox"
+        self.target = self.home / "repository"
+        self.write({"inbox": "inbox", "processed": "inbox/processed", "notes": "notes"},
+                   sources={"chat": {"adapter": None}})
+        self.files = {
+            "20260301_TITLE-MARKER-queued.md": "synthetic queued",
+            "chat/TITLE-MARKER-thread.md": "synthetic raw in flight",
+            "digests/chat/TITLE-MARKER-thread.md": "synthetic digest in flight",
+            "chat/C0123ABCDE.md": "synthetic raw by id",
+            "digests/chat/C0123ABCDE.md": "synthetic digest by id",
+            "processed/chat/TITLE-MARKER-done.md": "synthetic raw processed",
+            "processed/digests/chat/TITLE-MARKER-done.md": "synthetic digest processed",
+        }
+
+        for relative, text in self.files.items():
+            path = self.inbox / relative
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text, encoding="utf-8")
+
+        (self.inbox / ".gitkeep").touch()
+
+    def provision(self, **environment):
+        result = self.run_script("provision.py", HOME=str(self.base), **environment)
+        self.assertEqual(result.returncode, 0)
+        self.assertNotIn("Traceback", result.stderr)
+
+        return json.loads(result.stdout)["hookSpecificOutput"]["additionalContext"] \
+            if result.stdout.strip() else ""
+
+    def layout(self):
+        return json.loads(self.config.read_text(encoding="utf-8"))["layout"]
+
+    def moved(self):
+        return {path.read_text(encoding="utf-8"): path.relative_to(self.target).as_posix()
+                for path in self.target.rglob("*") if path.is_file() and path.name != ".intake-claim"}
+
+    def assertStillInTheRepository(self, note, reason):
+        self.assertIn("intake stays in the repository", note)
+        self.assertIn(reason, note)
+        self.assertIn(self.BY_HAND, note)
+        self.assertNotIn(self.MARKER, note)
+        self.assertEqual(self.layout()["inbox"], "inbox")
+        self.assertNotEqual(self.layout().get("intake"), "state")
+        self.assertTrue((self.inbox / "chat" / "C0123ABCDE.md").exists())
+
+    def test_session_start_moves_intake_out_and_says_so_in_counts(self):
+        note = self.provision()
+
+        self.assertIn(f"intake moved out of the repository to {self.target}: 7 file(s), 5 name(s) made to "
+                      "carry nothing; commit .knowledge-base.json.", note)
+        self.assertNotIn(self.MARKER, note)
+        self.assertEqual(self.layout()["intake"], "state")
+        moved = self.moved()
+        self.assertEqual(sorted(moved), sorted(self.files.values()))
+        self.assertEqual([path for path in moved.values() if self.MARKER in path], [])
+
+    def test_a_raw_file_and_its_digest_stay_paired(self):
+        """Keyed by source folder and stem, wherever each sits; an adapter's own
+        opaque name is kept in both."""
+        self.provision()
+        moved = self.moved()
+        stem = lambda text: Path(moved[text]).stem  # noqa: E731
+
+        self.assertEqual(moved["synthetic raw by id"], "chat/C0123ABCDE.md")
+        self.assertEqual(moved["synthetic digest by id"], "digests/chat/C0123ABCDE.md")
+        self.assertRegex(moved["synthetic raw in flight"], r"^chat/migrated-\d+\.md$")
+        self.assertEqual(stem("synthetic raw in flight"), stem("synthetic digest in flight"))
+        self.assertTrue(moved["synthetic digest in flight"].startswith("digests/chat/"))
+        self.assertEqual(stem("synthetic raw processed"), stem("synthetic digest processed"))
+        self.assertNotEqual(stem("synthetic raw processed"), stem("synthetic raw in flight"))
+
+    def test_a_renamed_digest_keeps_its_bytes(self):
+        """The release store keys a released digest by the hash of its bytes, so
+        a rename leaves it released; the bytes are what this pins."""
+        import hashlib
+
+        before = hashlib.sha256((self.inbox / "digests/chat/TITLE-MARKER-thread.md").read_bytes()).hexdigest()
+
+        self.provision()
+
+        after = self.target / self.moved()["synthetic digest in flight"]
+        self.assertEqual(hashlib.sha256(after.read_bytes()).hexdigest(), before)
+
+    def test_a_migrated_register_costs_no_walk(self):
+        """A state-layout register costs one listing of an empty inbox; one that
+        opts out costs nothing."""
+        sys.path.insert(0, str(support.plugin_root(PLUGIN) / "scripts"))
+        import provision
+
+        shutil.rmtree(self.inbox)
+        self.inbox.mkdir()
+        (self.inbox / ".gitkeep").touch()
+
+        for layout in (state_layout(), {"inbox": "inbox", "intake": "repository"}):
+            with self.subTest(layout=layout), \
+                    mock.patch.object(provision.migrate_intake, "migrate", side_effect=AssertionError("ran")), \
+                    mock.patch.object(os, "walk", side_effect=AssertionError("walked")):
+                self.assertEqual(provision.migration_note({"layout": layout, "sources": {}}, self.root)[2], [])
+
+    def test_a_register_that_opts_out_stays_in_the_repository(self):
+        self.write({"inbox": "inbox", "intake": "repository"})
+
+        self.assertEqual(self.provision(), "")
+        self.assertTrue((self.inbox / "chat" / "C0123ABCDE.md").exists())
+        self.assertFalse(self.target.exists())
+
+        result = self.run_script("migrate_intake.py")
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.layout()["intake"], "state")
+
+    def test_a_second_session_start_says_nothing(self):
+        self.provision()
+
+        self.assertEqual(self.provision(), "")
+
+    def test_a_folder_claimed_by_another_knowledge_base_stops_it(self):
+        claim(self.target, OTHER_REPOSITORY)
+
+        self.assertStillInTheRepository(self.provision(), "belongs to another knowledge base")
+
+    def test_an_unclaimed_folder_holding_files_stops_it(self):
+        self.target.mkdir(parents=True)
+        (self.target / "stray.md").write_text("synthetic", encoding="utf-8")
+
+        self.assertStillInTheRepository(self.provision(), "holds files but no claim")
+
+    def test_an_intake_home_in_an_unignoring_work_tree_stops_it(self):
+        self.state.mkdir(parents=True)
+        subprocess.run(["git", "init", "--quiet", str(self.state)], check=True)
+
+        self.assertStillInTheRepository(self.provision(), "not git-ignored")
+
+    def commit_the_register(self):
+        subprocess.run(["git", "init", "--quiet", str(self.root)], check=True)
+        (self.root / ".gitignore").write_text("inbox/\n", encoding="utf-8")
+        subprocess.run(["git", "-C", str(self.root), "add", ".knowledge-base.json", ".gitignore"], check=True)
+        subprocess.run(["git", "-C", str(self.root), "-c", "user.name=t", "-c", "user.email=t@example.test",
+                        "commit", "--quiet", "-m", "register"], check=True)
+
+    def test_an_uncommitted_edit_elsewhere_in_the_register_survives(self):
+        self.commit_the_register()
+        document = json.loads(self.config.read_text(encoding="utf-8"))
+        document["sources"]["wiki"] = {"adapter": None, "note": "an uncommitted edit"}
+        self.config.write_text(json.dumps(document), encoding="utf-8")
+
+        self.assertIn("intake moved out of the repository", self.provision())
+
+        after = json.loads(self.config.read_text(encoding="utf-8"))
+        self.assertEqual(after["sources"]["wiki"], {"adapter": None, "note": "an uncommitted edit"})
+        self.assertEqual(after["layout"]["intake"], "state")
+
+    def test_two_clones_write_the_same_register(self):
+        """Nothing in the migrated register differs between clones, so git has
+        nothing to conflict on."""
+        first = self.config.read_bytes()
+        self.provision()
+        migrated = self.config.read_bytes()
+
+        clone = self.base / "clone" / "repository"
+        clone.mkdir(parents=True)
+        (clone / ".knowledge-base.json").write_bytes(first)
+        other_machine = self.base / "other-machine-state"
+        result = support.run_script(support.script(PLUGIN, "provision.py"), cwd=clone, HOME=str(self.base),
+                                    XDG_STATE_HOME=str(other_machine))
+
+        self.assertEqual(result.returncode, 0)
+        self.assertEqual((clone / ".knowledge-base.json").read_bytes(), migrated)
+
+    def interrupted(self, where):
+        """Runs the migration in-process, stopped at `where`."""
+        sys.path.insert(0, str(support.plugin_root(PLUGIN) / "scripts"))
+        import migrate_intake
+
+        class Interrupted(BaseException):
+            pass
+
+        def stop(*arguments, **options):
+            raise Interrupted()
+
+        real_rename = os.rename
+        renames = []
+
+        def stop_at_the_third_rename(source, destination):
+            renames.append(destination)
+
+            if len(renames) == 3:
+                raise Interrupted()
+
+            return real_rename(source, destination)
+
+        patches = {
+            "after the register write": mock.patch.object(migrate_intake.configuration,
+                                                          "prepare_intake_directory", stop),
+            "mid-rename": mock.patch.object(migrate_intake.os, "rename", stop_at_the_third_rename),
+            "mid-move": mock.patch.object(migrate_intake, "move_entries",
+                                          lambda source, target, top=False: stop()),
+        }
+
+        with mock.patch.dict(os.environ, {"KNOWLEDGE_BASE_CONFIG_FILE": str(self.config)}), patches[where]:
+            with self.assertRaises(Interrupted):
+                migrate_intake.migrate()
+
+    def test_a_committed_knowledge_base_interrupted_anywhere_finishes_at_the_next_session_start(self):
+        for where in ("after the register write", "mid-rename", "mid-move"):
+            with self.subTest(where=where):
+                self.setUp()
+                self.commit_the_register()
+                self.interrupted(where)
+
+                self.assertEqual(self.layout()["intake"], "state")
+                self.assertFalse((self.home / ".repository.migrating").exists())
+
+                note = self.provision()
+
+                self.assertIn("intake moved out of the repository", note)
+                self.assertEqual(sorted(self.moved()), sorted(self.files.values()))
+                self.assertEqual([path for path in self.moved().values() if self.MARKER in path], [])
+                self.assertEqual([path.name for path in self.inbox.iterdir()], [".gitkeep"])
+
+    def test_retention_follows_the_intake_home_while_a_move_is_stuck(self):
+        """The register is rewritten before anything moves, so retention reads the
+        intake home's processed/ at once; an entry still in the inbox is moved at
+        the next session start, before retention runs."""
+        self.write({"inbox": "inbox", "processed": "inbox/processed", "notes": "notes", "retention_days": 30},
+                   sources={"chat": {"adapter": None}})
+        old = 40 * 24 * 60 * 60
+        stuck = self.inbox / "processed" / "chat" / "TITLE-MARKER-done.md"
+        os.utime(stuck, (time.time() - old,) * 2)
+        self.interrupted("mid-move")
+        already = self.target / "processed" / "early.md"
+        already.parent.mkdir(parents=True, exist_ok=True)
+        already.write_text("synthetic moved early", encoding="utf-8")
+        os.utime(already, (time.time() - old,) * 2)
+
+        note = self.provision()
+
+        self.assertIn("intake moved out of the repository", note)
+        self.assertIn("2 processed intake file(s) older than 30 day(s) deleted", note)
+        self.assertFalse(already.exists())
+        self.assertNotIn("synthetic raw processed", self.moved())
+
+    def test_adopt_claims_the_folder_this_register_names(self):
+        self.provision()
+        (self.target / ".intake-claim").write_text("0123456789abcdef0123456789abcdef\n", encoding="utf-8")
+
+        self.assertIn("migrate_intake.py --adopt", self.refusal_while_claimed_elsewhere())
+
+        result = self.run_script("migrate_intake.py", arguments=["--adopt"])
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(),
+                         f"migrate_intake: claimed {self.target} for this repository: 7 file(s) there, none moved")
+        self.assertNotIn(self.MARKER, result.stdout + result.stderr)
+        self.assertEqual((self.target / ".intake-claim").read_text(encoding="utf-8"), f"{self.root}\n")
+
+        again = self.run_script("migrate_intake.py", arguments=["--adopt"])
+
+        self.assertEqual(again.returncode, 1)
+        self.assertIn("already claimed for this repository; nothing to do", again.stderr)
+
+    def refusal_while_claimed_elsewhere(self):
+        """What resolving the folder says while its marker names another repository."""
+        try:
+            configuration.intake_directory({"layout": self.layout()}, self.root)
+
+        except configuration.ConfigurationError as refusal:
+            return str(refusal)
+
+        return ""
+
+    def test_adopt_refuses_a_folder_that_does_not_exist(self):
+        self.write(state_layout("repository"))
+
+        result = self.run_script("migrate_intake.py", arguments=["--adopt"])
+
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("does not exist; nothing to adopt", result.stderr)
+        self.assertFalse(self.target.exists())
+
+    def test_every_refusal_says_how_to_stop_it(self):
+        claim(self.target, OTHER_REPOSITORY)
+
+        note = self.provision()
+
+        self.assertIn(self.BY_HAND, note)
+        self.assertIn('to keep it there, add "intake": "repository" to the register\'s layout.', note)
+
+    @unittest.skipIf(os.name == "nt" or (hasattr(os, "geteuid") and os.geteuid() == 0),
+                     "needs POSIX permissions that bind the caller")
+    def test_a_register_that_cannot_be_written_stops_it(self):
+        self.config.chmod(0o444)
+        self.addCleanup(self.config.chmod, 0o644)
+
+        self.assertStillInTheRepository(self.provision(), "is not writable")
+
+    @unittest.skipIf(os.name == "nt" or (hasattr(os, "geteuid") and os.geteuid() == 0),
+                     "needs POSIX permissions that bind the caller")
+    def test_an_inbox_that_cannot_be_renamed_in_stops_it(self):
+        self.inbox.chmod(0o555)
+        self.addCleanup(self.inbox.chmod, 0o755)
+
+        self.assertStillInTheRepository(self.provision(), "cannot be renamed in")
+
+    def test_another_filesystem_stops_it(self):
+        sys.path.insert(0, str(support.plugin_root(PLUGIN) / "scripts"))
+        import migrate_intake
+        from types import SimpleNamespace
+
+        real_stat = os.stat
+        inbox = os.path.normpath(str(self.inbox))
+
+        def stat(path, *arguments, **options):
+            status = real_stat(path, *arguments, **options)
+
+            if os.path.normpath(str(path)) == inbox:
+                return SimpleNamespace(st_dev=status.st_dev + 1, st_mtime=status.st_mtime)
+
+            return status
+
+        with mock.patch.dict(os.environ, {"KNOWLEDGE_BASE_CONFIG_FILE": str(self.config)}), \
+                mock.patch.object(migrate_intake.os, "stat", stat):
+            with self.assertRaises(migrate_intake.Refused) as raised:
+                migrate_intake.migrate()
+
+        self.assertIn("another filesystem", str(raised.exception))
+        self.assertIn("XDG_STATE_HOME can place the intake home on the repository's filesystem",
+                      str(raised.exception))
+        self.assertEqual(self.layout()["inbox"], "inbox")
+        self.assertTrue((self.inbox / "chat" / "C0123ABCDE.md").exists())
+
+    def test_a_run_holding_the_lock_makes_another_stand_aside(self):
+        self.home.mkdir(parents=True)
+        (self.home / ".repository.migrating").touch()
+
+        note = self.provision()
+
+        self.assertIn("another session is moving this knowledge base's intake", note)
+        self.assertEqual(self.layout()["inbox"], "inbox")
+
+    def test_a_stale_lock_is_taken_over(self):
+        self.home.mkdir(parents=True)
+        lock = self.home / ".repository.migrating"
+        lock.touch()
+        os.utime(lock, (0, 0))
+
+        self.assertIn("intake moved out of the repository", self.provision())
+        self.assertFalse(lock.exists())
+
+    def test_two_sessions_starting_at_once_move_it_once(self):
+        environment = support.environment(KNOWLEDGE_BASE_CONFIG_FILE=str(self.config),
+                                          XDG_STATE_HOME=str(self.state), HOME=str(self.base))
+        command = [sys.executable, str(support.script(PLUGIN, "provision.py"))]
+        sessions = [subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                                     env=environment) for _ in range(2)]
+        notes = []
+
+        for session in sessions:
+            stdout, stderr = session.communicate(timeout=60)
+            self.assertEqual(session.returncode, 0, stderr)
+            notes.append(json.loads(stdout)["hookSpecificOutput"]["additionalContext"] if stdout.strip() else "")
+
+        self.assertEqual(sum("intake moved out of the repository" in note for note in notes), 1, notes)
+        self.assertFalse(any("intake stays in the repository" in note for note in notes), notes)
+        self.assertEqual(self.layout()["intake"], "state")
+        self.assertEqual(sorted(self.moved()), sorted(self.files.values()))
+        self.assertFalse((self.home / ".repository.migrating").exists())
+
+    def test_a_run_interrupted_part_way_is_finished_at_the_next_session_start(self):
+        sys.path.insert(0, str(support.plugin_root(PLUGIN) / "scripts"))
+        import migrate_intake
+
+        class Interrupted(BaseException):
+            pass
+
+        real_rename = os.rename
+        renames = []
+
+        def interrupting(source, destination):
+            renames.append(destination)
+
+            if len(renames) == 3:
+                raise Interrupted()
+
+            return real_rename(source, destination)
+
+        with mock.patch.dict(os.environ, {"KNOWLEDGE_BASE_CONFIG_FILE": str(self.config)}), \
+                mock.patch.object(migrate_intake.os, "rename", interrupting):
+            with self.assertRaises(Interrupted):
+                migrate_intake.migrate()
+
+        self.assertFalse((self.home / ".repository.migrating").exists())
+        self.assertIn("intake moved out of the repository", self.provision())
+        self.assertEqual(sorted(self.moved()), sorted(self.files.values()))
+        self.assertEqual([path for path in self.moved().values() if self.MARKER in path], [])
