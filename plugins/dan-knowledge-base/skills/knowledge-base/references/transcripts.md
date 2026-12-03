@@ -29,7 +29,8 @@ A label is often the device or account that joined rather than the person
 speaking, and turns from several people get merged under one label. Attribute a
 statement or a commitment to a person only when the content confirms it: they
 are addressed by name, or they refer to themselves. Otherwise attribute it to
-the meeting ("the meeting agreed", "it was raised that").
+the meeting ("the meeting agreed", "it was raised that"). Name the person by
+business role or by first name, never by full name.
 
 ## Keep the hedge
 

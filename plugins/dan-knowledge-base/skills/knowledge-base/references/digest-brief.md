@@ -12,7 +12,9 @@ Keep, from every source:
 - **Commitments, with their owners** — named by business role, not as people.
 - **Open questions** — what is undecided, and who is deciding it, by role.
 - **Where each item came from** — the source's ids, timestamps and links, so a
-  note can cite the message, meeting or page it rests on.
+  note can cite the message, meeting or page it rests on. A record id shaped
+  like a UUID is left out, since a release gate may send it back: cite a channel
+  or a recording by its own id, and a page by its title or its link.
 
 Quote only short phrases, where the exact wording matters; everything else is
 paraphrase.
@@ -24,4 +26,4 @@ By source kind:
 - **A meeting** — decisions and action items first, then the discussion that
   matters. Read the transcript, not only the recap: the recap misses much of it.
 - **A wiki page** — what changed since the watermark, not what the page says
-  overall, with the page id and edit time.
+  overall, with the page's title or link and its edit time.
