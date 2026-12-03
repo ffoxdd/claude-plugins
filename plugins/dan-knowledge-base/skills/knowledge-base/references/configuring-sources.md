@@ -62,6 +62,14 @@ Every adapter then refuses, before any request or write, in a session where the
 variable is unset or empty, and session start says in one line that a sync
 cannot run there. Without the key, nothing changes.
 
+The register stays the same for everyone; one person may waive the requirement
+on their own machine. For a register with `"intake": "state"`, a file outside the
+repository at `$XDG_CONFIG_HOME/knowledge-base/<intake_name>.json` (else
+`~/.config/knowledge-base/`, or `%APPDATA%\knowledge-base\` on Windows) holding
+`{"session": {"required": false}}` lets that machine's sessions sync, raw intake
+still crossing only the covered gate; any other content, or no file, waives
+nothing.
+
 ## What a source needs to be reachable at all
 
 A source with `"adapter": null` is still reached through *something* — an MCP

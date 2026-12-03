@@ -492,6 +492,149 @@ class StrandedIntakeTest(StateHomeCase):
         self.assertEqual(self.provision(), "")
 
 
+class ConfigurationHomeTest(unittest.TestCase):
+    """The per-user configuration home resolves as the intake home does."""
+
+    def test_posix_default(self):
+        self.assertEqual(
+            configuration.configuration_home({"HOME": "/home/sample"}, windows=False),
+            PurePosixPath("/home/sample/.config/knowledge-base"))
+
+    def test_an_absolute_xdg_config_home_wins(self):
+        self.assertEqual(
+            configuration.configuration_home({"HOME": "/home/sample",
+                                              "XDG_CONFIG_HOME": "/srv/configuration"},
+                                             windows=False),
+            PurePosixPath("/srv/configuration/knowledge-base"))
+
+    def test_a_relative_xdg_config_home_is_ignored(self):
+        self.assertEqual(
+            configuration.configuration_home({"HOME": "/home/sample",
+                                              "XDG_CONFIG_HOME": "configuration"},
+                                             windows=False),
+            PurePosixPath("/home/sample/.config/knowledge-base"))
+
+    def test_windows_default_is_app_data(self):
+        self.assertEqual(
+            configuration.configuration_home({"APPDATA": "C:\\Users\\sample\\AppData\\Roaming"},
+                                             windows=True),
+            PureWindowsPath("C:\\Users\\sample\\AppData\\Roaming\\knowledge-base"))
+
+    def test_windows_without_app_data_uses_the_profile(self):
+        self.assertEqual(
+            configuration.configuration_home({"USERPROFILE": "C:\\Users\\sample"}, windows=True),
+            PureWindowsPath("C:\\Users\\sample\\AppData\\Roaming\\knowledge-base"))
+
+
+SESSION_VARIABLE = "KNOWLEDGE_BASE_TEST_WAIVED_SESSION"
+
+
+class SessionWaiverTest(StateHomeCase):
+    """One person's machine may waive the register's session requirement, by a file
+    in the configuration home holding exactly `{"session": {"required": false}}`."""
+
+    def setUp(self):
+        super().setUp()
+        self.configuration_home = self.base / "configuration"
+        self.environ = {"XDG_CONFIG_HOME": str(self.configuration_home)}
+        self.document = {"layout": state_layout(), "sources": {},
+                         "session": {"required_variable": SESSION_VARIABLE}}
+        self.waiver = self.configuration_home / "knowledge-base" / "sample-kb.json"
+
+    def write_waiver(self, text):
+        self.waiver.parent.mkdir(parents=True, exist_ok=True)
+        self.waiver.write_text(text, encoding="utf-8")
+
+    def refusal(self, document=None, **environment):
+        return configuration.session_refusal(document or self.document,
+                                             {**self.environ, **environment})
+
+    def provision(self, **environment):
+        self.config = write_register(self.root, self.document)
+        result = self.run_script("provision.py", HOME=str(self.base),
+                                 XDG_CONFIG_HOME=str(self.configuration_home), **environment)
+
+        return json.loads(result.stdout)["hookSpecificOutput"]["additionalContext"] \
+            if result.stdout.strip() else ""
+
+    def test_the_waiver_file_lifts_the_refusal(self):
+        self.write_waiver('{"session": {"required": false}}')
+
+        self.assertIsNone(self.refusal())
+        self.assertTrue(configuration.session_requirement_waived(self.document, self.environ))
+
+    def test_anything_but_a_literal_false_waives_nothing(self):
+        for text in ('{"session": {"required": true}}', '{"session": {"required": "false"}}',
+                     '{"session": {"required": 0}}', '{"session": false}', "[false]", "false",
+                     "{not json", ""):
+            with self.subTest(text=text):
+                self.write_waiver(text)
+
+                self.assertIn(SESSION_VARIABLE, self.refusal())
+
+    def test_no_waiver_file_waives_nothing(self):
+        self.assertIn(SESSION_VARIABLE, self.refusal())
+
+    def test_an_unreadable_waiver_waives_nothing(self):
+        self.waiver.mkdir(parents=True)
+
+        self.assertIn(SESSION_VARIABLE, self.refusal())
+
+    def test_a_repository_layout_is_never_waived(self):
+        self.write_waiver('{"session": {"required": false}}')
+        document = {**self.document, "layout": {"notes": "notes", "intake": "repository",
+                                                "intake_name": "sample-kb"}}
+
+        self.assertIsNone(configuration.session_waiver_path(document, self.environ))
+        self.assertIn(SESSION_VARIABLE, self.refusal(document))
+
+    def test_the_session_variable_alone_still_suffices(self):
+        self.write_waiver('{"session": {"required": false}}')
+
+        self.assertIsNone(self.refusal(**{SESSION_VARIABLE: "1"}))
+        self.waiver.unlink()
+        self.assertIsNone(self.refusal(**{SESSION_VARIABLE: "1"}))
+
+    def test_the_waiver_is_looked_for_under_xdg_config_home(self):
+        self.assertEqual(configuration.session_waiver_path(self.document, self.environ),
+                         self.waiver)
+
+    def test_an_adapter_reads_its_source_on_a_waived_machine(self):
+        self.document["sources"] = {"sample": {"adapter": None}}
+        self.config = write_register(self.root, self.document)
+        self.write_waiver('{"session": {"required": false}}')
+        environment = {"KNOWLEDGE_BASE_CONFIG_FILE": str(self.config), **self.environ}
+
+        with mock.patch.dict(os.environ, environment):
+            os.environ.pop(SESSION_VARIABLE, None)
+
+            self.assertEqual(configuration.source("sample"), {"adapter": None})
+            self.waiver.unlink()
+
+            with self.assertRaises(configuration.ConfigurationError):
+                configuration.source("sample")
+
+    def test_session_start_names_the_waiver_instead_of_refusing(self):
+        self.write_waiver('{"session": {"required": false}}')
+
+        note = self.provision()
+
+        self.assertIn(f"is waived on this machine by {self.waiver}", note)
+        self.assertIn("hand each batch to the covered gate", note)
+        self.assertNotIn("a sync cannot run", note)
+
+    def test_session_start_refuses_without_mentioning_a_waiver(self):
+        note = self.provision()
+
+        self.assertIn("a sync cannot run in this session", note)
+        self.assertNotIn("waive", note)
+
+    def test_session_start_says_nothing_inside_the_required_session(self):
+        self.write_waiver('{"session": {"required": false}}')
+
+        self.assertEqual(self.provision(**{SESSION_VARIABLE: "1"}), "")
+
+
 class StateScaffoldTest(StateHomeCase):
     def scaffold(self, *arguments):
         return support.run_script(support.script(PLUGIN, "scaffold.py"),

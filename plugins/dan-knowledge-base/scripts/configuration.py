@@ -29,7 +29,10 @@ variable the plugin knows nothing else about:
 
 `source` is the call every adapter makes before anything else, so it is where
 that requirement is enforced: when the variable is unset or empty, it raises
-before any request or write. Without the key, nothing changes.
+before any request or write. Without the key, nothing changes. One person may
+waive it on their own machine, for a register on the state layout, with an
+uncommitted `<configuration home>/<intake_name>.json` holding
+`{"session": {"required": false}}`; anything else there waives nothing.
 
 A malformed or missing config raises rather than returning empty. The
 dan-work-routing loader deliberately does the opposite, because there a missing file
@@ -43,6 +46,7 @@ import json
 import os
 import re
 from pathlib import Path, PurePosixPath, PureWindowsPath
+from typing import NamedTuple
 
 CONFIG_FILENAME = ".knowledge-base.json"
 
@@ -160,13 +164,46 @@ def required_session_variable(document):
 
 def session_refusal(document, environ=None):
     """Why this session may not sync this knowledge base, or None when it may."""
+    environ = os.environ if environ is None else environ
     variable = required_session_variable(document)
 
-    if variable is None or (environ if environ is not None else os.environ).get(variable):
+    if variable is None or environ.get(variable) or session_requirement_waived(document, environ):
         return None
 
     return (f"this knowledge base syncs only in a session that sets {variable}, and it is "
             "unset here; nothing was fetched")
+
+
+def session_waiver_path(document, environ=None, windows=None):
+    """The file on this machine that may waive the register's session requirement:
+    `<configuration home>/<intake_name>.json`. None for a register without the
+    state layout, which has no name to key one on."""
+    layout = document.get("layout")
+
+    if not keeps_intake_in_state(layout) or intake_name_problem(layout.get("intake_name")):
+        return None
+
+    return configuration_home(environ, windows) / f"{layout['intake_name']}.json"
+
+
+def session_requirement_waived(document, environ=None):
+    """Whether this machine waives the register's session requirement, by a local
+    file holding `{"session": {"required": false}}`. Only that literal `false`
+    waives; an absent, unreadable or malformed file is no waiver."""
+    path = session_waiver_path(document, environ)
+
+    if path is None:
+        return False
+
+    try:
+        waiver = json.loads(Path(path).read_text(encoding="utf-8"))
+
+    except (OSError, ValueError):
+        return False
+
+    session = waiver.get("session") if isinstance(waiver, dict) else None
+
+    return isinstance(session, dict) and session.get("required") is False
 
 
 def source(name, start=None):
@@ -221,7 +258,7 @@ DEFAULT_INBOX = "inbox"
 # The folder under the intake directory that distilled intake moves to.
 PROCESSED_FOLDER = "processed"
 
-INTAKE_HOME_FOLDER = "knowledge-base"
+PER_USER_FOLDER = "knowledge-base"
 
 INTAKE_NAME = re.compile(r"[A-Za-z0-9._-]+")
 
@@ -246,26 +283,59 @@ def intake_home(environ=None, windows=None):
     `%LOCALAPPDATA%\\knowledge-base`. A relative XDG_STATE_HOME is ignored, as
     the XDG specification says. A test passes `environ` and `windows` to compute
     another platform's answer, which comes back as that platform's pure path."""
+    return per_user_directory(STATE_BASE, environ, windows)
+
+
+def configuration_home(environ=None, windows=None):
+    """The per-user directory a person's own, uncommitted settings for each
+    knowledge base live in: `$XDG_CONFIG_HOME/knowledge-base` when that names an
+    absolute path, else `~/.config/knowledge-base`, or on Windows
+    `%APPDATA%\\knowledge-base`. Resolved exactly as `intake_home` is."""
+    return per_user_directory(CONFIGURATION_BASE, environ, windows)
+
+
+class PerUserBase(NamedTuple):
+    """Where one kind of per-user directory is rooted: the XDG variable that
+    overrides it everywhere, the Windows variable, and the fallbacks under the
+    person's home on each platform."""
+    xdg_variable: str
+    windows_variable: str
+    windows_fallback: tuple
+    posix_fallback: tuple
+
+
+STATE_BASE = PerUserBase("XDG_STATE_HOME", "LOCALAPPDATA", ("AppData", "Local"),
+                         (".local", "state"))
+
+CONFIGURATION_BASE = PerUserBase("XDG_CONFIG_HOME", "APPDATA", ("AppData", "Roaming"),
+                                 (".config",))
+
+
+def per_user_directory(base, environ=None, windows=None):
     environ = os.environ if environ is None else environ
     native = windows is None
     windows = os.name == "nt" if native else windows
     flavour = PureWindowsPath if windows else PurePosixPath
-    state = environ.get("XDG_STATE_HOME")
-
-    if state and flavour(state).is_absolute():
-        base = flavour(state)
-
-    elif windows:
-        local = environ.get("LOCALAPPDATA")
-        base = flavour(local) if local and flavour(local).is_absolute() else \
-            flavour(home_directory(environ, windows)) / "AppData" / "Local"
-
-    else:
-        base = flavour(home_directory(environ, windows)) / ".local" / "state"
-
-    home = base / INTAKE_HOME_FOLDER
+    home = per_user_root(base, environ, windows, flavour) / PER_USER_FOLDER
 
     return Path(str(home)) if native else home
+
+
+def per_user_root(base, environ, windows, flavour):
+    declared = environ.get(base.xdg_variable)
+
+    if declared and flavour(declared).is_absolute():
+        return flavour(declared)
+
+    if windows:
+        declared = environ.get(base.windows_variable)
+
+        if declared and flavour(declared).is_absolute():
+            return flavour(declared)
+
+        return flavour(home_directory(environ, windows)).joinpath(*base.windows_fallback)
+
+    return flavour(home_directory(environ, windows)).joinpath(*base.posix_fallback)
 
 
 def home_directory(environ, windows):

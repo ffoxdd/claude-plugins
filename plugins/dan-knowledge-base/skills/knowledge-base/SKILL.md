@@ -234,7 +234,14 @@ is itself the covered side; the gate procedure below does not apply. In any
 other session the adapters refuse and session start says so: stop and say that
 the sync must run there, rather than look for another route. What such a session
 writes into notes is what leaves the covered side, so the rule above on
-individuals is the boundary.
+individuals is the boundary. One person may waive the requirement on their own
+machine, for a register on the state layout, with an uncommitted
+`<configuration home>/<intake_name>.json` holding `{"session": {"required": false}}`
+(`$XDG_CONFIG_HOME/knowledge-base/`, else `~/.config/knowledge-base/`,
+`%APPDATA%\knowledge-base\` on Windows); session start then names that file, and
+the sync runs in that session by the gate procedure below, never opening a raw
+intake file. A waiver with no covered gate in the session permits nothing: stop
+and say that the sync needs the gate or the required session.
 
 **A covered gate exists where your organization's covered-endpoint plugin is
 installed**, and its own instructions say so in the session. Without one, the

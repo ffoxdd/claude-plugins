@@ -15,7 +15,8 @@ requirement is the job; inventing one is how a plugin becomes something people
 disable.
 
 When the register requires a session variable this session lacks, it says in
-one line that a sync cannot run here. It also applies the register's
+one line that a sync cannot run here, or, when this machine waives the
+requirement, which file waives it. It also applies the register's
 `layout.retention_days`, when it sets one, by
 running `retention.py`, and reports a deletion or a refusal in one line. A run
 that deleted nothing says nothing.
@@ -101,13 +102,16 @@ def main():
 
     document, root, cleanups = migration_note(document, root)
     adapters = declared_adapters(document)
-    refusal = session_note(document)
+    session, refused = session_note(document)
     cleanups.extend(clear_superseded_links() if adapters else [])
     cleanups.extend(retention_report(document, root))
 
-    if refusal:
-        report(cleanups + [refusal])
+    if refused:
+        report(cleanups + [session])
         return
+
+    if session:
+        cleanups.append(session)
 
     # Every check below is driven by what the register declares, so a knowledge
     # base declaring nothing produces no notes and says nothing. There is no
@@ -127,21 +131,32 @@ def main():
 
 
 def session_note(document):
-    """One line when the register requires a session variable this session lacks.
-    The prerequisite checks are left out then: no sync runs here either way."""
+    """One line when the register requires a session variable this session lacks,
+    and whether that line refuses the sync. The prerequisite checks are left out
+    after a refusal: no sync runs here either way. A requirement this machine
+    waives is said too, but refuses nothing."""
     try:
         refused = configuration.session_refusal(document)
 
     except configuration.ConfigurationError as error:
-        return str(error)
-
-    if not refused:
-        return None
+        return str(error), True
 
     variable = configuration.required_session_variable(document)
 
-    return (f"a sync cannot run in this session: this knowledge base syncs only in a "
-            f"session that sets {variable}; start it there.")
+    if refused:
+        return (f"a sync cannot run in this session: this knowledge base syncs only in a "
+                f"session that sets {variable}; start it there."), True
+
+    if variable is None or os.environ.get(variable):
+        return None, False
+
+    return waiver_note(variable, configuration.session_waiver_path(document)), False
+
+
+def waiver_note(variable, path):
+    return (f"this knowledge base's requirement of a session that sets {variable} is waived "
+            f"on this machine by {path}; raw intake is still never opened here: hand each "
+            "batch to the covered gate and read only the digests it releases.")
 
 
 def retention_report(document, root):

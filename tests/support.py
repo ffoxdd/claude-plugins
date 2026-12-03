@@ -49,6 +49,13 @@ SANDBOX_STATE_HOME = tempfile.mkdtemp(prefix="suite-state-")
 os.environ["XDG_STATE_HOME"] = SANDBOX_STATE_HOME
 atexit.register(shutil.rmtree, SANDBOX_STATE_HOME, True)
 
+# A person's own per-knowledge-base settings, which can waive a register's session
+# requirement, live under XDG_CONFIG_HOME the same way; a waiver on the
+# developer's machine must never change what a test sees.
+SANDBOX_CONFIGURATION_HOME = tempfile.mkdtemp(prefix="suite-configuration-")
+os.environ["XDG_CONFIG_HOME"] = SANDBOX_CONFIGURATION_HOME
+atexit.register(shutil.rmtree, SANDBOX_CONFIGURATION_HOME, True)
+
 
 def plugin_names():
     return sorted(path.name for path in PLUGINS_DIRECTORY.iterdir() if path.is_dir())
