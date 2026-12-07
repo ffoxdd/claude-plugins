@@ -948,10 +948,6 @@ class ScaffoldTest(unittest.TestCase):
                                                             f"failed: {ignored.stderr}")
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 ADAPTER_SCRIPTS = "skills/knowledge-base/scripts"
 
 # A variable no developer's environment sets, so its absence is the default.
@@ -4475,3 +4471,6 @@ class FathomKeySetupTest(unittest.TestCase):
             self.assertIn("FATHOM_API_KEY", body)
             self.assertIn("fathom_credential.py", body)
 
+
+if __name__ == "__main__":
+    unittest.main()
