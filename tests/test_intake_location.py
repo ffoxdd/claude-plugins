@@ -333,7 +333,8 @@ class StateAdapterTest(StateHomeCase):
 
     @unittest.skipIf(os.name == "nt", "Windows has no mode bits for this")
     def test_the_state_directories_are_owner_only(self):
-        self.export(self.intake / "export.md")
+        result = self.export(self.intake / "export.md")
+        self.assertEqual(result.returncode, 0, result.stderr)
 
         for folder in (self.home, self.intake):
             with self.subTest(folder=folder):
@@ -446,20 +447,21 @@ class StateRetentionTest(StateHomeCase):
 
         result = self.run_script("retention.py")
 
+        self.assertEqual(result.returncode, 1)
         self.assertIn("reached through a link", result.stdout)
         self.assertTrue(old.exists())
 
     def test_session_start_reports_the_refusal(self):
         self.write({"intake": "state", "intake_name": "..", "retention_days": 30})
 
-        result = self.run_script("provision.py", HOME=str(self.base))
+        result = support.succeeded(self.run_script("provision.py", HOME=str(self.base)))
 
         self.assertIn("layout.intake_name", result.stdout)
 
 
 class StrandedIntakeTest(StateHomeCase):
     def provision(self):
-        result = self.run_script("provision.py", HOME=str(self.base))
+        result = support.succeeded(self.run_script("provision.py", HOME=str(self.base)))
 
         return json.loads(result.stdout)["hookSpecificOutput"]["additionalContext"] \
             if result.stdout.strip() else ""
@@ -551,8 +553,9 @@ class SessionWaiverTest(StateHomeCase):
 
     def provision(self, **environment):
         self.config = write_register(self.root, self.document)
-        result = self.run_script("provision.py", HOME=str(self.base),
-                                 XDG_CONFIG_HOME=str(self.configuration_home), **environment)
+        result = support.succeeded(self.run_script(
+            "provision.py", HOME=str(self.base), XDG_CONFIG_HOME=str(self.configuration_home),
+            **environment))
 
         return json.loads(result.stdout)["hookSpecificOutput"]["additionalContext"] \
             if result.stdout.strip() else ""
@@ -661,7 +664,8 @@ class StateScaffoldTest(StateHomeCase):
 
     @unittest.skipIf(os.name == "nt", "Windows has no mode bits for this")
     def test_the_scaffolded_state_directory_is_owner_only(self):
-        self.scaffold()
+        result = self.scaffold()
+        self.assertEqual(result.returncode, 0, result.stderr)
 
         for folder in (self.home, self.home / "repository", self.home / "repository" / "processed"):
             with self.subTest(folder=folder):
@@ -669,6 +673,7 @@ class StateScaffoldTest(StateHomeCase):
 
     def test_a_dry_run_creates_no_state_directory(self):
         result = self.scaffold("--dry-run")
+        self.assertEqual(result.returncode, 0, result.stderr)
 
         self.assertIn("would create", result.stdout)
         self.assertFalse(self.state.exists())
@@ -726,7 +731,8 @@ class StateScaffoldTest(StateHomeCase):
     def test_an_in_repository_knowledge_base_is_scaffolded_as_one(self):
         self.write({"inbox": "inbox", "processed": "inbox/processed"})
 
-        self.scaffold()
+        result = self.scaffold()
+        self.assertEqual(result.returncode, 0, result.stderr)
 
         self.assertTrue((self.root / "inbox" / ".gitkeep").exists())
         self.assertTrue((self.root / "inbox" / "processed").is_dir())
