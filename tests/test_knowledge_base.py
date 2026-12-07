@@ -24,6 +24,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -963,8 +964,7 @@ if command == "history" and sys.argv[2] == os.environ.get("STUB_FAIL_HISTORY"):
     sys.exit("slack api error: internal_error")
 if command == "history" and sys.argv[2] == os.environ.get("STUB_HOLD_HISTORY"):
     open(os.environ["STUB_HOLDING"], "w").close()
-    import time
-    time.sleep(60)
+    sys.stdin.read()
 if command == "memberships":
     print("C001\\tunlocked\\tgeneral")
     print("C002\\tlocked\\tbilling-ops")
@@ -1014,6 +1014,20 @@ STUB_CHAT_EMPTY = '''#!/usr/bin/env python3
 def adapter(name):
     return support.plugin_root(PLUGIN) / ADAPTER_SCRIPTS / name
 
+
+# Far beyond any normal duration: reaching it is a hang, reported as a failure.
+HANG_PROTECTION_SECONDS = 120
+
+
+def wait_for_file(case, path, process):
+    """Returns once `process` (or a child of it) has created `path`. A run that
+    ends first, or a wait that reaches the hang protection, fails by name."""
+    deadline = time.monotonic() + HANG_PROTECTION_SECONDS
+
+    while not path.exists():
+        case.assertIsNone(process.poll(), f"the run ended before creating {path.name}")
+        case.assertLess(time.monotonic(), deadline, f"hang protection: no {path.name}")
+        threading.Event().wait(0.02)
 
 
 
@@ -1609,19 +1623,23 @@ class ChatAdapterTest(unittest.TestCase):
 
     @unittest.skipIf(os.name == "nt", "Windows cannot deliver these signals to a process")
     def test_a_run_stopped_by_a_signal_takes_back_its_raw_files(self):
+        """The stub, asked for C003's history, says so with a file and then blocks
+        on its standard input, which it inherits from this test and which is not
+        closed until the run has been signalled: the signal always lands while
+        the run is mid-fetch, however slow the machine."""
         for name in ("SIGTERM", "SIGHUP"):
             with self.subTest(signal=name):
                 holding = self.root / f"holding-{name}"
                 process = subprocess.Popen(
                     [sys.executable, str(adapter("chat_export.py")), "1000.0", str(self.output)],
-                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                    stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                    text=True,
                     env=support.environment(KNOWLEDGE_BASE_CONFIG_FILE=str(self.config),
                                             STUB_HOLD_HISTORY="C003",
                                             STUB_HOLDING=str(holding)))
-                deadline = datetime.now() + timedelta(seconds=60)
+                self.addCleanup(process.kill)
 
-                while not holding.exists() and datetime.now() < deadline:
-                    threading.Event().wait(0.05)
+                wait_for_file(self, holding, process)
 
                 self.assertTrue((self.raw / "C001.md").exists())
                 process.send_signal(getattr(signal, name))
