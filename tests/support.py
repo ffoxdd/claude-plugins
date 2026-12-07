@@ -56,6 +56,34 @@ SANDBOX_CONFIGURATION_HOME = tempfile.mkdtemp(prefix="suite-configuration-")
 os.environ["XDG_CONFIG_HOME"] = SANDBOX_CONFIGURATION_HOME
 atexit.register(shutil.rmtree, SANDBOX_CONFIGURATION_HOME, True)
 
+# git is asked whether intake is ignored, and the answer must come from the case's
+# own .gitignore alone. A developer's ~/.gitconfig can name a global excludes file
+# that ignores `inbox/` or `*.md`, and a hook running the suite inherits GIT_DIR and
+# its kin, which point every git call at the wrong repository. So git reads an
+# empty global configuration and no system one, the variables that locate a
+# repository are dropped, and discovery stops at the temporary directory, so a
+# case's directory is outside every work tree unless the case makes one.
+SANDBOX_GIT_CONFIGURATION = Path(SANDBOX_CONFIGURATION_HOME) / "gitconfig"
+SANDBOX_GIT_CONFIGURATION.write_text("", encoding="utf-8")
+os.environ["GIT_CONFIG_GLOBAL"] = str(SANDBOX_GIT_CONFIGURATION)
+os.environ["GIT_CONFIG_NOSYSTEM"] = "1"
+os.environ["GIT_CEILING_DIRECTORIES"] = os.path.realpath(tempfile.gettempdir())
+
+for variable in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
+                 "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_COMMON_DIR", "GIT_NAMESPACE",
+                 "GIT_PREFIX", "GIT_CONFIG", "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT"):
+    os.environ.pop(variable, None)
+
+# The adapters are tested against stub servers on 127.0.0.1, reached through
+# urllib, which sends every request through a proxy named in the environment and,
+# on macOS, through the system's proxy settings when the environment names none.
+# A proxy inherited from the developer or the runner would carry the stubs'
+# traffic away, so none is named and every host bypasses one.
+for variable in [name for name in os.environ if name.lower().endswith("_proxy")]:
+    os.environ.pop(variable)
+
+os.environ["no_proxy"] = os.environ["NO_PROXY"] = "*"
+
 
 def plugin_names():
     return sorted(path.name for path in PLUGINS_DIRECTORY.iterdir() if path.is_dir())
