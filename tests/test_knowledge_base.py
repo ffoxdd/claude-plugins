@@ -1030,6 +1030,53 @@ def wait_for_file(case, path, process):
         threading.Event().wait(0.02)
 
 
+# Runs an adapter with the wall clock it reads under the test's control: `base`
+# until the first HTTP request is sent, and an hour later for every request after
+# that. Which side of the first request the clock was read on is then a fact of the
+# run, not a comparison of two clocks a step of the real one could reorder.
+REQUEST_CLOCK = """
+import datetime, runpy, sys, urllib.request
+
+script, base = sys.argv[1], datetime.datetime.fromisoformat(sys.argv[2])
+sys.argv = [script, *sys.argv[3:]]
+sent = []
+
+
+class Clock(datetime.datetime):
+    @classmethod
+    def now(cls, tz=None):
+        moment = Clock.fromtimestamp((base + datetime.timedelta(hours=len(sent))).timestamp(),
+                                     tz=datetime.timezone.utc)
+
+        return moment.astimezone(tz) if tz else moment.astimezone().replace(tzinfo=None)
+
+
+def urlopen(*arguments, real=urllib.request.urlopen, **options):
+    sent.append(arguments[0])
+
+    return real(*arguments, **options)
+
+
+datetime.datetime = Clock
+urllib.request.urlopen = urlopen
+runpy.run_path(script, run_name="__main__")
+"""
+
+
+def run_with_request_clock(script, base, arguments, **environment_overrides):
+    """`script` run as support.run_script runs it, its clock reading `base` (an
+    aware datetime) until its first request."""
+    return subprocess.run(
+        [sys.executable, "-c", REQUEST_CLOCK, str(script), base.isoformat(),
+         *[str(argument) for argument in arguments]],
+        capture_output=True, text=True, env=support.environment(**environment_overrides))
+
+
+def printed_watermark(result):
+    printed = re.search(r"New watermark: (\S+)", result.stdout).group(1)
+
+    return datetime.fromisoformat(printed.replace("Z", "+00:00"))
+
 
 class EmailParsingTest(unittest.TestCase):
     """The email adapter's parsing, which decides what a copy is a copy *of*.
@@ -1891,7 +1938,6 @@ class StubNotion:
 
         stub = self
         self.authorizations = []
-        self.first_request_at = None
         self.failed_once = set()
 
         class Handler(http.server.BaseHTTPRequestHandler):
@@ -1917,9 +1963,6 @@ class StubNotion:
                 return True
 
             def record(self):
-                from datetime import datetime, timezone
-
-                stub.first_request_at = stub.first_request_at or datetime.now(timezone.utc)
                 stub.authorizations.append(self.headers.get("Authorization"))
 
             def not_found(self):
@@ -2110,13 +2153,16 @@ class NotionAdapterTest(unittest.TestCase):
         self.assertIn("2 location(s), 7 page(s) checked, 5 changed", result.stdout)
 
     def test_the_watermark_is_the_clock_before_the_first_request(self):
-        from datetime import datetime
+        base = datetime(2026, 9, 30, 12, tzinfo=timezone.utc)
 
-        result = self.export()
-        printed = re.search(r"New watermark: (\S+)", result.stdout).group(1)
+        result = run_with_request_clock(
+            adapter("notion_export.py"), base,
+            [StubNotion.WATERMARK, self.output, "--source", "notion-covered", "--walk"],
+            KNOWLEDGE_BASE_CONFIG_FILE=str(self.config))
 
-        self.assertLessEqual(datetime.fromisoformat(printed.replace("Z", "+00:00")),
-                             self.stub.first_request_at)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(self.stub.authorizations)
+        self.assertEqual(printed_watermark(result), base)
 
     def test_rate_limits_and_transient_errors_are_retried(self):
         """The stub answers the hub's first fetch with a 429, and `changed`'s first
@@ -2523,7 +2569,6 @@ class StubNotionSearch:
         self.requested = []
         self.commented = []
         self.authorizations = []
-        self.first_request_at = None
 
         if unseen:
             self.METADATA = {key: value for key, value in self.METADATA.items()
@@ -2554,9 +2599,6 @@ class StubNotionSearch:
                 self.wfile.write(body)
 
             def record(self):
-                from datetime import datetime, timezone
-
-                stub.first_request_at = stub.first_request_at or datetime.now(timezone.utc)
                 stub.authorizations.append(self.headers.get("Authorization"))
 
             def do_GET(self):
@@ -2747,13 +2789,15 @@ class NotionSweepTest(unittest.TestCase):
         self.assertIn("`same-minute`", self.manifest())
 
     def test_the_watermark_is_the_clock_before_the_first_request(self):
-        from datetime import datetime
+        base = datetime(2026, 9, 30, 12, tzinfo=timezone.utc)
 
-        result = self.sweep()
-        printed = re.search(r"New watermark: (\S+)", result.stdout).group(1)
+        result = run_with_request_clock(
+            adapter("notion_sweep.py"), base, [StubNotionSearch.WATERMARK, self.output],
+            KNOWLEDGE_BASE_CONFIG_FILE=str(self.config))
 
-        self.assertLessEqual(datetime.fromisoformat(printed.replace("Z", "+00:00")),
-                             self.stub.first_request_at)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(self.stub.authorizations)
+        self.assertEqual(printed_watermark(result), base)
 
     def test_the_token_is_sent_and_written_nowhere(self):
         result = self.sweep()
@@ -3879,7 +3923,6 @@ class StubFathom:
         self.holding = threading.Event()
         self.release = threading.Event()
         self.api_keys = []
-        self.first_request_at = None
         self.rate_limited = rate_limited
 
         class Handler(http.server.BaseHTTPRequestHandler):
@@ -3896,7 +3939,6 @@ class StubFathom:
                 self.wfile.write(body)
 
             def do_GET(self):
-                stub.first_request_at = stub.first_request_at or datetime.now(timezone.utc)
                 stub.api_keys.append(self.headers.get("X-Api-Key"))
                 path, _, query = self.path.partition("?")
                 transcript = re.fullmatch(r"/recordings/([^/]+)/transcript", path)
@@ -4133,11 +4175,15 @@ class FathomAdapterTest(unittest.TestCase):
         self.assertNotIn("SUMMARY-MARKER", self.output.read_text(encoding="utf-8"))
 
     def test_the_watermark_is_the_clock_before_the_first_request(self):
-        result = self.export()
-        printed = re.search(r"New watermark: (\S+)", result.stdout).group(1)
+        base = StubFathom.WATERMARK_TIME + timedelta(days=1)
 
-        self.assertLessEqual(datetime.fromisoformat(printed.replace("Z", "+00:00")),
-                             self.stub.first_request_at)
+        result = run_with_request_clock(
+            adapter("fathom_export.py"), base, [StubFathom.WATERMARK, self.output],
+            KNOWLEDGE_BASE_CONFIG_FILE=str(self.config))
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(self.stub.api_keys)
+        self.assertEqual(printed_watermark(result), base)
 
     def test_a_rate_limit_is_retried(self):
         self.start_stub(rate_limited=True)
