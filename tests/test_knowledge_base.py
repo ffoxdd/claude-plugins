@@ -94,7 +94,8 @@ class RegisterDiscoveryTest(unittest.TestCase):
             self.assertEqual(Path(root), Path(directory).resolve())
 
     def test_no_register_anywhere_is_reported_not_guessed(self):
-        result = self.load_expecting_failure(Path(tempfile.gettempdir()) / "definitely-absent")
+        with tempfile.TemporaryDirectory() as directory:
+            result = self.load_expecting_failure(Path(directory) / "absent")
 
         self.assertIn(".knowledge-base.json", result)
         self.assertIn("/dan-knowledge-base:init", result)
@@ -1312,8 +1313,10 @@ class EmailAdapterInvocationTest(unittest.TestCase):
             self.assertFalse(output.exists())
 
     def test_the_register_sets_its_own_cap(self):
+        """A cap of a hundred years, so the watermark stays inside it whatever the
+        date the suite runs on."""
         with tempfile.TemporaryDirectory() as directory:
-            source = self.email_source() | {"max_lookback_days": 3650}
+            source = self.email_source() | {"max_lookback_days": 36500}
             path = write_register(directory, register(email=source))
 
             result = support.run_script(
@@ -1322,7 +1325,11 @@ class EmailAdapterInvocationTest(unittest.TestCase):
                 KNOWLEDGE_BASE_CONFIG_FILE=str(path),
             )
 
-            # Past the cap check: the next failure is the credential cache, not the lookback.
+            # Past the cap check: the next refusal is the mail client's own (its
+            # libraries outside uv, or the credential cache under it), not the lookback.
+            self.assertEqual(result.returncode, 1)
+            self.assertTrue(result.stderr.startswith("email_sweep: "), result.stderr)
+            self.assertNotIn("Traceback", result.stderr)
             self.assertNotIn("max_lookback_days", result.stderr)
 
 
