@@ -78,7 +78,7 @@ class ThrowawayHome:
         )
         self.write(self.claude / "settings.json", {"enabledPlugins": self.enabled})
 
-        result = support.run_script(SCRIPT, ["--json"], HOME=str(self.root))
+        result = support.succeeded(support.run_script(SCRIPT, ["--json"], HOME=str(self.root)))
 
         return json.loads(result.stdout)
 
@@ -90,7 +90,7 @@ class ThrowawayHome:
         )
         self.write(self.claude / "settings.json", {"enabledPlugins": self.enabled})
 
-        result = support.run_script(SCRIPT, HOME=str(self.root))
+        result = support.succeeded(support.run_script(SCRIPT, HOME=str(self.root)))
 
         return result.stdout.strip()
 
@@ -473,7 +473,7 @@ class ResilienceTest(SurveyTest):
         )
         (self.home.claude / "settings.json").write_text("{ not json")
 
-        result = support.run_script(SCRIPT, ["--json"], HOME=str(self.home.root))
+        result = support.succeeded(support.run_script(SCRIPT, ["--json"], HOME=str(self.home.root)))
         survey = json.loads(result.stdout)
 
         self.assertEqual(

@@ -23,7 +23,7 @@ UNNAMED = {"subagent_type": "general-purpose", "prompt": "look around"}
 
 
 def run(payload, **environment):
-    result = support.run_script(GUARD, stdin=json.dumps(payload), **environment)
+    result = support.succeeded(support.run_script(GUARD, stdin=json.dumps(payload), **environment))
 
     if not result.stdout.strip():
         return None

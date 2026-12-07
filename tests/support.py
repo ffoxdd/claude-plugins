@@ -167,12 +167,26 @@ def run_script(path, arguments=(), stdin="", cwd=None, **environment_overrides):
 def hook_decision(path, command, **environment_overrides):
     """The PreToolUse decision for a Bash command: 'deny', or None when it passes."""
     payload = json.dumps({"tool_input": {"command": command}})
-    result = run_script(path, stdin=payload, **environment_overrides)
+    result = succeeded(run_script(path, stdin=payload, **environment_overrides))
 
     if not result.stdout.strip():
         return None
 
     return json.loads(result.stdout).get("hookSpecificOutput", {}).get("permissionDecision")
+
+
+def succeeded(result):
+    """`result`, once it is known to be a finished, quiet run.
+
+    A hook or provisioner that crashes prints nothing on stdout, which is exactly
+    what "no decision" and "nothing to say" look like. Its output is read only
+    after the exit status and an empty stderr say it ran to the end."""
+    if result.returncode != 0 or result.stderr:
+        raise AssertionError(
+            f"{result.args[1] if len(result.args) > 1 else result.args} exited "
+            f"{result.returncode}, stderr: {result.stderr!r}")
+
+    return result
 
 
 def frontmatter(path):

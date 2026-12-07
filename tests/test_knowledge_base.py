@@ -175,12 +175,12 @@ class ProvisioningSilenceTest(unittest.TestCase):
     """What this plugin says when it has nothing to say."""
 
     def provision(self, config_file=None, cwd=None, home=None):
-        return support.run_script(
+        return support.succeeded(support.run_script(
             support.script(PLUGIN, "provision.py"),
             cwd=cwd,
             KNOWLEDGE_BASE_CONFIG_FILE=str(config_file) if config_file else None,
             HOME=str(home) if home else None,
-        )
+        ))
 
     def test_says_nothing_outside_a_knowledge_base(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -301,8 +301,9 @@ class RegisterShapeTest(unittest.TestCase):
 
     def provision(self, **document):
         config = write_register(self.root, {"sources": {}, **document})
-        result = support.run_script(support.script(PLUGIN, "provision.py"),
-                                    KNOWLEDGE_BASE_CONFIG_FILE=str(config), HOME=str(self.root))
+        result = support.succeeded(support.run_script(support.script(PLUGIN, "provision.py"),
+                                                      KNOWLEDGE_BASE_CONFIG_FILE=str(config),
+                                                      HOME=str(self.root)))
 
         return json.loads(result.stdout)["hookSpecificOutput"]["additionalContext"] \
             if result.stdout.strip() else ""
@@ -481,6 +482,7 @@ class RetentionTest(unittest.TestCase):
         old = self.intake_file("old.md", age=self.OLD)
 
         result = self.enforce()
+        self.assertEqual(result.returncode, 0, result.stderr)
 
         self.assertEqual(result.stdout, "")
         self.assertTrue(old.exists())
@@ -491,6 +493,7 @@ class RetentionTest(unittest.TestCase):
         old = self.intake_file("old.md", age=self.OLD)
 
         result = self.enforce()
+        self.assertEqual(result.returncode, 1)
 
         self.assertIn("nothing deleted", result.stdout)
         self.assertIn("not git-ignored", result.stdout)
@@ -505,6 +508,7 @@ class RetentionTest(unittest.TestCase):
         os.utime(old, (0, 0))
 
         result = self.enforce()
+        self.assertEqual(result.returncode, 1)
 
         self.assertIn("not inside the intake directory", result.stdout)
         self.assertTrue(old.exists())
@@ -526,6 +530,7 @@ class RetentionTest(unittest.TestCase):
             self.skipTest("this platform cannot create a symbolic link here")
 
         result = self.enforce()
+        self.assertEqual(result.returncode, 1)
 
         self.assertIn("reached through a link", result.stdout)
         self.assertTrue(old.exists())
@@ -547,6 +552,7 @@ class RetentionTest(unittest.TestCase):
             self.skipTest("this platform cannot create a symbolic link here")
 
         result = self.enforce()
+        self.assertEqual(result.returncode, 0, result.stderr)
 
         self.assertIn(" 0 processed intake file(s)", result.stdout)
         self.assertTrue(target.exists())
@@ -681,9 +687,9 @@ class RetentionTest(unittest.TestCase):
             notes = provision.retention_report({}, self.root)
 
         self.assertEqual(notes, [])
-        result = support.run_script(support.script(PLUGIN, "provision.py"),
-                                    KNOWLEDGE_BASE_CONFIG_FILE=str(self.config),
-                                    HOME=str(self.root))
+        result = support.succeeded(support.run_script(support.script(PLUGIN, "provision.py"),
+                                                      KNOWLEDGE_BASE_CONFIG_FILE=str(self.config),
+                                                      HOME=str(self.root)))
 
         self.assertIn("a sync cannot run in this session", result.stdout)
 
@@ -700,6 +706,7 @@ class RetentionTest(unittest.TestCase):
         old = self.intake_file("old.md", age=self.OLD)
 
         result = self.enforce(GIT_CEILING_DIRECTORIES=str(self.root.parent))
+        self.assertEqual(result.returncode, 0, result.stderr)
 
         self.assertEqual(result.stdout, "")
         self.assertTrue(old.exists())
@@ -707,9 +714,9 @@ class RetentionTest(unittest.TestCase):
     def test_session_start_reports_a_layout_that_is_not_an_object(self):
         self.config = write_register(self.root, {"layout": [], "sources": {}})
 
-        result = support.run_script(support.script(PLUGIN, "provision.py"),
-                                    KNOWLEDGE_BASE_CONFIG_FILE=str(self.config),
-                                    HOME=str(self.root))
+        result = support.succeeded(support.run_script(support.script(PLUGIN, "provision.py"),
+                                                      KNOWLEDGE_BASE_CONFIG_FILE=str(self.config),
+                                                      HOME=str(self.root)))
         body = json.loads(result.stdout)["hookSpecificOutput"]["additionalContext"]
 
         self.assertEqual(result.returncode, 0)
@@ -720,6 +727,7 @@ class RetentionTest(unittest.TestCase):
         old = self.intake_file("old.md", age=self.OLD)
 
         result = self.enforce()
+        self.assertEqual(result.returncode, 1)
 
         self.assertIn("retention_days", result.stdout)
         self.assertTrue(old.exists())
@@ -729,9 +737,9 @@ class RetentionTest(unittest.TestCase):
         self.work_tree()
         self.intake_file("old.md", age=self.OLD)
 
-        result = support.run_script(support.script(PLUGIN, "provision.py"),
-                                    KNOWLEDGE_BASE_CONFIG_FILE=str(self.config),
-                                    HOME=str(self.root))
+        result = support.succeeded(support.run_script(support.script(PLUGIN, "provision.py"),
+                                                      KNOWLEDGE_BASE_CONFIG_FILE=str(self.config),
+                                                      HOME=str(self.root)))
         body = json.loads(result.stdout)["hookSpecificOutput"]["additionalContext"]
 
         self.assertIn("1 processed intake file(s) older than 30 day(s) deleted", body)
@@ -743,9 +751,9 @@ class RetentionTest(unittest.TestCase):
             "layout": self.layout, "sources": {},
             "session": {"required_variable": SESSION_VARIABLE}})
 
-        return support.run_script(support.script(PLUGIN, "provision.py"),
-                                  KNOWLEDGE_BASE_CONFIG_FILE=str(self.config),
-                                  HOME=str(self.root), **environment)
+        return support.succeeded(support.run_script(support.script(PLUGIN, "provision.py"),
+                                                    KNOWLEDGE_BASE_CONFIG_FILE=str(self.config),
+                                                    HOME=str(self.root), **environment))
 
     @unittest.skipIf(shutil.which("git") is None, "needs git")
     def test_session_start_says_a_sync_cannot_run_outside_the_required_session(self):
@@ -773,9 +781,9 @@ class RetentionTest(unittest.TestCase):
         self.work_tree()
         self.intake_file("recent.md")
 
-        result = support.run_script(support.script(PLUGIN, "provision.py"),
-                                    KNOWLEDGE_BASE_CONFIG_FILE=str(self.config),
-                                    HOME=str(self.root))
+        result = support.succeeded(support.run_script(support.script(PLUGIN, "provision.py"),
+                                                      KNOWLEDGE_BASE_CONFIG_FILE=str(self.config),
+                                                      HOME=str(self.root)))
 
         self.assertEqual(result.stdout.strip(), "")
 
@@ -837,7 +845,8 @@ class ScaffoldTest(unittest.TestCase):
 
     def test_creates_the_layout_and_the_register(self):
         with tempfile.TemporaryDirectory() as directory:
-            self.scaffold(directory)
+            result = self.scaffold(directory)
+            self.assertEqual(result.returncode, 0, result.stderr)
             root = Path(directory)
 
             for relative in ("scratch/.gitkeep", "notes/.sync-state", ".knowledge-base.json",
@@ -850,7 +859,8 @@ class ScaffoldTest(unittest.TestCase):
     def test_an_in_repository_knowledge_base_gets_its_inbox(self):
         with tempfile.TemporaryDirectory() as directory:
             self.in_repository(directory)
-            self.scaffold(directory)
+            result = self.scaffold(directory)
+            self.assertEqual(result.returncode, 0, result.stderr)
 
             for relative in ("inbox/.gitkeep", "inbox/processed"):
                 with self.subTest(path=relative):
@@ -859,26 +869,30 @@ class ScaffoldTest(unittest.TestCase):
     def test_the_scaffolded_register_is_loadable(self):
         """Scaffolding something the loader then rejects would be the worst of both."""
         with tempfile.TemporaryDirectory() as directory:
-            self.scaffold(directory)
+            result = self.scaffold(directory)
+            self.assertEqual(result.returncode, 0, result.stderr)
 
             self.assertEqual(in_module(f"configuration.sources({str(directory)!r})"), "{}")
 
     def test_a_dry_run_writes_nothing(self):
         with tempfile.TemporaryDirectory() as directory:
             result = self.scaffold(directory, "--dry-run")
+            self.assertEqual(result.returncode, 0, result.stderr)
 
             self.assertIn("would create", result.stdout)
             self.assertEqual(list(Path(directory).iterdir()), [])
 
     def test_re_running_changes_nothing(self):
         with tempfile.TemporaryDirectory() as directory:
-            self.scaffold(directory)
+            result = self.scaffold(directory)
+            self.assertEqual(result.returncode, 0, result.stderr)
             before = {
                 path: path.read_bytes()
                 for path in Path(directory).rglob("*") if path.is_file()
             }
 
             second = self.scaffold(directory)
+            self.assertEqual(second.returncode, 0, second.stderr)
 
             after = {
                 path: path.read_bytes()
@@ -892,7 +906,8 @@ class ScaffoldTest(unittest.TestCase):
             gitignore = Path(directory) / ".gitignore"
             gitignore.write_text("# theirs\n*.secret\n")
 
-            self.scaffold(directory)
+            result = self.scaffold(directory)
+            self.assertEqual(result.returncode, 0, result.stderr)
 
             text = gitignore.read_text(encoding="utf-8")
             self.assertIn("*.secret", text)
@@ -929,7 +944,8 @@ class ScaffoldTest(unittest.TestCase):
                         ["git", "-C", directory, "check-ignore", relative],
                         capture_output=True, text=True,
                     )
-                    self.assertNotEqual(ignored.returncode, 0, f"{relative} is ignored")
+                    self.assertEqual(ignored.returncode, 1, f"{relative} is ignored, or git "
+                                                            f"failed: {ignored.stderr}")
 
 
 if __name__ == "__main__":
@@ -1001,6 +1017,8 @@ STUB_CHAT_EMPTY = '''#!/usr/bin/env python3
 
 def adapter(name):
     return support.plugin_root(PLUGIN) / ADAPTER_SCRIPTS / name
+
+
 
 
 class EmailParsingTest(unittest.TestCase):
@@ -1334,6 +1352,7 @@ class ChatAdapterTest(unittest.TestCase):
 
     def test_the_index_names_each_raw_file_and_carries_no_message(self):
         result = self.export()
+        self.assertEqual(result.returncode, 0, result.stderr)
         index = self.output.read_text(encoding="utf-8")
 
         for identifier in ("C001", "C002", "C003", "C004"):
@@ -1357,20 +1376,23 @@ class ChatAdapterTest(unittest.TestCase):
     def test_stdout_carries_no_message_text(self):
         """What makes it safe for the main session to run this itself."""
         result = self.export()
+        self.assertEqual(result.returncode, 0, result.stderr)
 
         for token in ("SENSITIVE-MARKER", "shipped the", "the follow-up"):
             with self.subTest(token=token):
                 self.assertNotIn(token, result.stdout)
 
     def test_noise_and_bare_acknowledgements_are_dropped(self):
-        self.export()
+        result = self.export()
+        self.assertEqual(result.returncode, 0, result.stderr)
         text = self.raw_text()
 
         self.assertNotIn("thanks!", text)
         self.assertNotIn("channel_join", text)
 
     def test_wire_encoding_is_decoded_into_prose(self):
-        self.export()
+        result = self.export()
+        self.assertEqual(result.returncode, 0, result.stderr)
         text = self.raw_text()
 
         self.assertIn("<retry>", text)
@@ -1380,7 +1402,8 @@ class ChatAdapterTest(unittest.TestCase):
     def test_a_revived_thread_contributes_only_its_new_replies(self):
         """A reply does not bump its parent's timestamp, so this is the case a
         watermark alone cannot see — and the parent must not be re-reported as new."""
-        self.export()
+        result = self.export()
+        self.assertEqual(result.returncode, 0, result.stderr)
         text = self.raw_text()
 
         self.assertIn("and the follow-up", text)
@@ -1394,18 +1417,21 @@ class ChatAdapterTest(unittest.TestCase):
             KNOWLEDGE_BASE_CONFIG_FILE=str(self.config),
         )
 
+        self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("0 conversation(s) with new messages", result.stdout)
         self.assertIn("skip the gate", result.stdout)
         self.assertEqual(list(self.raw.glob("*.md")), [])
 
     def test_an_active_window_does_not_say_to_skip(self):
         result = self.export()
+        self.assertEqual(result.returncode, 0, result.stderr)
 
         self.assertIn("4 conversation(s) with new messages", result.stdout)
         self.assertNotIn("skip the gate", result.stdout)
 
     def test_the_watermark_advances_to_the_newest_activity(self):
         result = self.export()
+        self.assertEqual(result.returncode, 0, result.stderr)
 
         self.assertIn("New watermark: 1800.0", result.stdout)
 
@@ -1491,6 +1517,7 @@ class ChatAdapterTest(unittest.TestCase):
 
     def test_the_run_counts_exclusions_without_naming_them(self):
         result, _ = self.exclude(excluded_conversations=["billing-ops", "engineering"])
+        self.assertEqual(result.returncode, 0, result.stderr)
 
         self.assertIn("2 conversation(s) excluded", result.stdout)
         self.assertNotIn("billing-ops", result.stdout + result.stderr)
@@ -1511,6 +1538,7 @@ class ChatAdapterTest(unittest.TestCase):
     def test_a_marked_conversation_is_excluded_when_the_register_says_so(self):
         result, calls = self.exclude(private_topic_markers=["this channel may contain"],
                                      marked_conversations="exclude")
+        self.assertEqual(result.returncode, 0, result.stderr)
 
         self.assertFalse(any(call.startswith("history C004") for call in calls), calls)
         self.assertIn("1 conversation(s) excluded", result.stdout)
@@ -1519,6 +1547,7 @@ class ChatAdapterTest(unittest.TestCase):
         """A register listing markers meant them to keep a conversation from being
         read directly, so leaving the handling unset excludes it."""
         result, calls = self.exclude(private_topic_markers=["this channel may contain"])
+        self.assertEqual(result.returncode, 0, result.stderr)
 
         self.assertFalse(any(call.startswith("history C004") for call in calls), calls)
         self.assertIn("1 conversation(s) excluded", result.stdout)
@@ -1529,6 +1558,7 @@ class ChatAdapterTest(unittest.TestCase):
                 shutil.rmtree(self.raw, ignore_errors=True)
                 result, calls = self.exclude(private_topic_markers=["this channel may contain"],
                                              **settings)
+                self.assertEqual(result.returncode, 0, result.stderr)
 
                 self.assertTrue(any(call.startswith("history C004") for call in calls), calls)
                 self.assertIn("0 conversation(s) excluded", result.stdout)
@@ -1538,6 +1568,7 @@ class ChatAdapterTest(unittest.TestCase):
 
         result, _ = self.exclude(private_topic_markers=["may contain personal data"],
                                  marked_conversations="exclude")
+        self.assertEqual(result.returncode, 0, result.stderr)
 
         self.assertIn("1 conversation(s) excluded", result.stdout)
         self.assertFalse((self.raw / "C013.md").exists())
@@ -1546,6 +1577,7 @@ class ChatAdapterTest(unittest.TestCase):
     def test_a_dense_conversation_is_excluded(self):
         """Its text was never meant to be read directly."""
         result, calls = self.exclude(dense_conversations=["#billing-ops"])
+        self.assertEqual(result.returncode, 0, result.stderr)
 
         self.assertFalse(any(call.startswith("history C002") for call in calls), calls)
         self.assertFalse((self.raw / "C002.md").exists())
@@ -1555,12 +1587,14 @@ class ChatAdapterTest(unittest.TestCase):
         result, _ = self.exclude(dense_conversations=["billing-ops"],
                                  excluded_conversations=["general"],
                                  private_topic_markers=["this channel may contain"])
+        self.assertEqual(result.returncode, 0, result.stderr)
 
         self.assertIn("3 conversation(s) excluded", result.stdout)
 
     def test_a_pattern_matches_a_conversation_id_too(self):
         """An id survives a rename, so it is the durable form."""
         result, calls = self.exclude(excluded_conversations=["c003"])
+        self.assertEqual(result.returncode, 0, result.stderr)
 
         self.assertFalse(any(call.startswith("history C003") for call in calls), calls)
         self.assertIn("1 conversation(s) excluded", result.stdout)
@@ -1616,7 +1650,8 @@ class ChatAdapterTest(unittest.TestCase):
         self.assertIn("not a batch to digest", result.stderr)
 
     def test_a_finished_run_leaves_no_marker(self):
-        self.export()
+        result = self.export()
+        self.assertEqual(result.returncode, 0, result.stderr)
 
         self.assertFalse((self.raw / ".incomplete").exists())
 
@@ -1692,6 +1727,7 @@ class ChatAdapterTest(unittest.TestCase):
         self.use_client(STUB_CHAT_DIRECT, history_limit=1)
 
         result = self.export()
+        self.assertEqual(result.returncode, 0, result.stderr)
         streams = result.stdout + result.stderr
 
         self.assertIn("D011 hit the 1-message fetch limit", result.stderr)
@@ -1750,7 +1786,8 @@ class ChatAdapterTest(unittest.TestCase):
 
     @unittest.skipIf(os.name == "nt", "Windows has no mode bits")
     def test_what_it_writes_is_its_owners_alone(self):
-        self.export()
+        result = self.export()
+        self.assertEqual(result.returncode, 0, result.stderr)
         side_file = next(self.raw.glob("*.md"))
 
         self.assertEqual(stat.S_IMODE(self.output.stat().st_mode), 0o600)
@@ -1982,7 +2019,8 @@ class NotionAdapterTest(unittest.TestCase):
                 self.assertNotIn(token, streams)
 
     def test_a_changed_page_reaches_only_its_side_file(self):
-        self.export()
+        result = self.export()
+        self.assertEqual(result.returncode, 0, result.stderr)
         side_file = (self.raw / "changed.md").read_text(encoding="utf-8")
 
         for token in ("SENSITIVE-MARKER", "PERSON-TITLE", "PROPERTY-MARKER"):
@@ -1994,6 +2032,7 @@ class NotionAdapterTest(unittest.TestCase):
 
     def test_count_only_writes_nothing_of_a_page(self):
         result = self.export("--count-only")
+        self.assertEqual(result.returncode, 0, result.stderr)
 
         self.assertNotIn("SENSITIVE-MARKER", self.export_text())
         self.assertFalse(self.raw.exists())
@@ -2001,11 +2040,13 @@ class NotionAdapterTest(unittest.TestCase):
 
     def test_no_output_stream_carries_content_or_the_token(self):
         result = self.export()
+        self.assertEqual(result.returncode, 0, result.stderr)
 
         self.assert_nothing_leaked(result, files=[self.output])
 
     def test_the_token_is_sent_and_written_nowhere(self):
-        self.export()
+        result = self.export()
+        self.assertEqual(result.returncode, 0, result.stderr)
         written = self.export_text() + "".join(
             path.read_text(encoding="utf-8") for path in self.raw.glob("*.md")
         )
@@ -2025,14 +2066,16 @@ class NotionAdapterTest(unittest.TestCase):
         self.assertNotIn("Traceback", result.stderr)
 
     def test_an_unchanged_page_or_row_is_not_listed(self):
-        self.export()
+        result = self.export()
+        self.assertEqual(result.returncode, 0, result.stderr)
 
         self.assertNotIn("`unchanged`", self.export_text())
         self.assertNotIn("`old-row`", self.export_text())
 
     def test_discovery_descends_every_block_with_children(self):
         """Containers, toggle headings, and child databases alike."""
-        self.export()
+        result = self.export()
+        self.assertEqual(result.returncode, 0, result.stderr)
 
         for page in ("nested", "under-heading", "row"):
             with self.subTest(page=page):
@@ -2041,12 +2084,14 @@ class NotionAdapterTest(unittest.TestCase):
     def test_an_edit_in_the_watermarks_own_minute_is_included(self):
         """`nested` was edited at 10:30:00 against a 10:30:45 watermark; a strict
         comparison would skip it for good."""
-        self.export()
+        result = self.export()
+        self.assertEqual(result.returncode, 0, result.stderr)
 
         self.assertIn("`nested`", self.export_text())
 
     def test_counts_include_every_row_checked_not_only_changed_ones(self):
         result = self.export()
+        self.assertEqual(result.returncode, 0, result.stderr)
 
         self.assertIn("2 location(s), 7 page(s) checked, 5 changed", result.stdout)
 
@@ -2182,11 +2227,13 @@ class NotionAdapterTest(unittest.TestCase):
 
     def test_the_walk_takes_no_lookback_and_so_no_ledger_notice(self):
         result = self.export()
+        self.assertEqual(result.returncode, 0, result.stderr)
 
         self.assertNotIn("ledger", result.stderr)
 
     def test_side_files_go_under_the_intake_folder_named_for_the_source(self):
-        self.export()
+        result = self.export()
+        self.assertEqual(result.returncode, 0, result.stderr)
 
         self.assertEqual(sorted(path.name for path in (self.root / "inbox").iterdir()),
                          ["export.md", "notion-covered"])
@@ -2659,25 +2706,29 @@ class NotionSweepTest(unittest.TestCase):
         """Directly under it, under a block inside a page under it, and as a row of
         a database under it."""
         result = self.sweep()
+        self.assertEqual(result.returncode, 0, result.stderr)
 
         self.assert_nothing_covered_leaked(result)
         self.assertIn("- Operations hub: 3", self.manifest())
         self.assertIn("3 under covered locations", result.stdout)
 
     def test_pagination_runs_through_a_covered_items_cursor(self):
-        self.sweep()
+        result = self.sweep()
+        self.assertEqual(result.returncode, 0, result.stderr)
 
         self.assertIn("`same-minute`", self.manifest())
 
     def test_the_search_stops_after_the_first_page_past_the_watermark(self):
-        self.sweep()
+        result = self.sweep()
+        self.assertEqual(result.returncode, 0, result.stderr)
 
         self.assertEqual(self.stub.search_requests, 4)
         self.assertNotIn("OLD-TITLE", self.manifest())
         self.assertNotIn("NEVER-TITLE", self.manifest())
 
     def test_an_edit_in_the_watermarks_own_minute_is_included(self):
-        self.sweep()
+        result = self.sweep()
+        self.assertEqual(result.returncode, 0, result.stderr)
 
         self.assertIn("`same-minute`", self.manifest())
 
@@ -2692,6 +2743,7 @@ class NotionSweepTest(unittest.TestCase):
 
     def test_the_token_is_sent_and_written_nowhere(self):
         result = self.sweep()
+        self.assertEqual(result.returncode, 0, result.stderr)
 
         self.assertEqual(set(self.stub.authorizations), {self.TOKEN})
         self.assertNotIn("TOKEN-MARKER", result.stdout + result.stderr + self.manifest())
@@ -2820,6 +2872,7 @@ class NotionSweepTest(unittest.TestCase):
 
     def test_without_open_locations_there_is_no_unlisted_section(self):
         result = self.sweep()
+        self.assertEqual(result.returncode, 0, result.stderr)
 
         self.assertNotIn("Under no open location", self.manifest())
         self.assertNotIn("under no open location", result.stdout)
@@ -3000,20 +3053,23 @@ class NotionSweepTest(unittest.TestCase):
 
     def test_a_shallow_read_walks_a_block_edited_in_the_watermarks_own_minute(self):
         """The watermark is inclusive at minute granularity, top-level blocks too."""
-        self.sweep_call_notes(shallow_locations=[{"name": "CRM", "id": "crm-db"}],
+        result = self.sweep_call_notes(shallow_locations=[{"name": "CRM", "id": "crm-db"}],
                               comment_pages=[{"name": "CRM", "id": "crm-db"}])
+        self.assertEqual(result.returncode, 0, result.stderr)
 
         self.assertIn("MINUTE-CALL text", self.manifest())
         self.assertIn("minute-call", self.stub.commented)
 
     def test_a_page_read_whole_finds_what_a_shallow_read_does_not(self):
-        self.sweep_call_notes()
+        result = self.sweep_call_notes()
+        self.assertEqual(result.returncode, 0, result.stderr)
 
         self.assertIn("NESTED-CALL text", self.manifest())
 
     def test_two_shallow_locations_over_one_page_read_it_shallow(self):
-        self.sweep_call_notes(shallow_locations=[{"name": "CRM", "id": "crm-db"},
+        result = self.sweep_call_notes(shallow_locations=[{"name": "CRM", "id": "crm-db"},
                                                  {"name": "Acme calls", "id": "call-notes"}])
+        self.assertEqual(result.returncode, 0, result.stderr)
 
         self.assertIn("walked (3 of 4)", self.manifest())
         self.assertNotIn("NESTED-CALL", self.manifest())
@@ -3053,10 +3109,11 @@ class NotionSweepTest(unittest.TestCase):
         self.assertNotIn("Gaps", result.stderr)
 
     def test_a_skip_beats_a_shallow_location_and_a_newest_first_entry(self):
-        self.sweep_call_notes(
+        result = self.sweep_call_notes(
             skipped_locations=[{"name": "CRM", "id": "crm-db"}],
             shallow_locations=[{"name": "CRM", "id": "crm-db"}],
             newest_first_pages=[{"name": "Globex calls", "id": "pinned-notes", "blocks": 1}])
+        self.assertEqual(result.returncode, 0, result.stderr)
 
         self.assertIn("## Skipped — listed, not read (2)", self.manifest())
         self.assertNotIn("PINNED-TOP", self.manifest())
@@ -3088,9 +3145,10 @@ class NotionSweepTest(unittest.TestCase):
                 self.assertNotIn("call-notes", self.stub.commented)
 
     def test_the_reading_rules_fetch_no_ancestor_the_placement_fetched(self):
-        self.sweep_call_notes(
+        result = self.sweep_call_notes(
             skipped_locations=[{"name": "Recruiting", "id": "recruiting"}],
             shallow_locations=[{"name": "CRM", "id": "crm-db"}])
+        self.assertEqual(result.returncode, 0, result.stderr)
 
         for ancestor in (("databases", "crm-db"), ("blocks", "recruiting-toggle"),
                          ("pages", "recruiting")):
@@ -3138,7 +3196,8 @@ class NotionSweepTest(unittest.TestCase):
     def test_a_listed_page_is_asked_for_comments_per_block_and_as_a_page(self):
         self.list_for_comments({"name": "Roadmap", "id": "open-page"})
 
-        self.sweep()
+        result = self.sweep()
+        self.assertEqual(result.returncode, 0, result.stderr)
 
         for block in ("open-page", "old-heading", "commented-bullet", "quiet-bullet",
                       "new-image"):
@@ -3220,21 +3279,24 @@ class NotionSweepTest(unittest.TestCase):
     def test_a_record_from_a_run_whose_watermark_was_not_accepted_skips_nothing(self):
         """The record's run printed a watermark later than the one passed, so its
         output was discarded and this run re-covers its window."""
-        self.sweep_lagged({"lagged-page": ledger_record("2026-09-19T12:00:00.000Z",
+        result = self.sweep_lagged({"lagged-page": ledger_record("2026-09-19T12:00:00.000Z",
                                                         "2026-09-21T00:00:00Z")})
+        self.assertEqual(result.returncode, 0, result.stderr)
 
         self.assertIn("LAGGED-BLOCK text", self.manifest())
 
     def test_a_page_with_an_older_record_is_read_from_the_minute_after_it(self):
         """open-page was processed at 09-19 00:00 and edited since: whatever came
         after that record is what may be unreported."""
-        self.sweep_lagged({"open-page": ledger_record("2026-09-19T00:00:00.000Z",
+        result = self.sweep_lagged({"open-page": ledger_record("2026-09-19T00:00:00.000Z",
                                                       "2026-09-19T01:00:00Z")})
+        self.assertEqual(result.returncode, 0, result.stderr)
 
         self.assertIn("## Roadmap — changes since 2026-09-19T00:01:00Z", self.manifest())
 
     def test_the_lookback_counts_nothing_more_under_a_covered_location(self):
         result = self.sweep_lagged()
+        self.assertEqual(result.returncode, 0, result.stderr)
 
         self.assertIn("- Operations hub: 3", self.manifest())
         self.assert_nothing_covered_leaked(result)
@@ -3244,6 +3306,7 @@ class NotionSweepTest(unittest.TestCase):
             "pruned-page": ledger_record("2026-09-10T09:00:00.000Z", "2026-09-10T10:00:00Z"),
             "kept-page": ledger_record("2026-09-18T09:00:00.000Z", "2026-09-18T10:00:00Z"),
         })
+        self.assertEqual(result.returncode, 0, result.stderr)
         watermark = re.search(r"New watermark: (\S+)", result.stdout).group(1)
         ledger = json.loads((self.root / self.LEDGER).read_text(encoding="utf-8"))
 
@@ -3347,13 +3410,15 @@ class NotionAdapterSearchTest(unittest.TestCase):
         self.assertIn("SENSITIVE-MARKER", (self.raw / "covered-child.md").read_text(encoding="utf-8"))
 
     def test_nothing_under_the_location_is_walked(self):
-        self.export()
+        result = self.export()
+        self.assertEqual(result.returncode, 0, result.stderr)
 
         self.assertNotIn(("blocks", "hub", "children"), self.stub.requested)
         self.assertNotIn(("pages", "team-child"), self.stub.requested)
 
     def test_content_reaches_only_the_side_files(self):
         result = self.export()
+        self.assertEqual(result.returncode, 0, result.stderr)
         streams = result.stdout + result.stderr + self.export_text()
 
         for token in self.COVERED:
@@ -3410,8 +3475,9 @@ class NotionAdapterSearchTest(unittest.TestCase):
         self.assertFalse((self.raw / "lagged-covered.md").exists())
 
     def test_a_page_the_ledger_holds_at_an_older_edit_time_is_exported(self):
-        self.export_lagged({"lagged-covered": ledger_record("2026-09-18T09:00:00.000Z",
+        result = self.export_lagged({"lagged-covered": ledger_record("2026-09-18T09:00:00.000Z",
                                                             "2026-09-18T10:00:00Z")})
+        self.assertEqual(result.returncode, 0, result.stderr)
 
         self.assertIn("### Page `lagged-covered`", self.export_text())
 
@@ -3419,6 +3485,7 @@ class NotionAdapterSearchTest(unittest.TestCase):
         result = self.export_lagged({
             "pruned-page": ledger_record("2026-09-10T09:00:00.000Z", "2026-09-10T10:00:00Z"),
         })
+        self.assertEqual(result.returncode, 0, result.stderr)
         watermark = re.search(r"New watermark: (\S+)", result.stdout).group(1)
         text = (self.root / self.LEDGER).read_text(encoding="utf-8")
         ledger = json.loads(text)
@@ -3439,6 +3506,7 @@ class NotionAdapterSearchTest(unittest.TestCase):
 
     def test_a_run_without_a_ledger_says_so_once_and_names_a_path_of_its_own(self):
         result = self.export()
+        self.assertEqual(result.returncode, 0, result.stderr)
 
         self.assertEqual(result.stderr.count('names no "ledger"'), 1)
         self.assertIn('"ledger": "notes/.notion-covered-ledger"', result.stderr)
@@ -3584,6 +3652,7 @@ class NotionPageChangesTest(unittest.TestCase):
         self.list_for_comments()
 
         result = self.changes("open-page")
+        self.assertEqual(result.returncode, 0, result.stderr)
 
         self.assertIn("COMMENTED-BULLET text *(unchanged, for context)*", result.stdout)
         self.assertIn("Reviewer Name", result.stdout)
@@ -3593,6 +3662,7 @@ class NotionPageChangesTest(unittest.TestCase):
 
     def test_a_file_url_never_prints(self):
         result = self.changes("open-page")
+        self.assertEqual(result.returncode, 0, result.stderr)
 
         self.assertIn("*(image: )*", result.stdout)
         self.assertNotIn("SIGNED-URL-MARKER", result.stdout)
@@ -3645,6 +3715,7 @@ class NotionPageChangesTest(unittest.TestCase):
 
     def test_the_token_is_sent_and_printed_nowhere(self):
         result = self.changes("open-page")
+        self.assertEqual(result.returncode, 0, result.stderr)
 
         self.assertEqual(set(self.stub.authorizations), {self.TOKEN})
         self.assertNotIn("TOKEN-MARKER", result.stdout + result.stderr)
@@ -3955,7 +4026,8 @@ class FathomAdapterTest(unittest.TestCase):
         self.assertIn("1 summary not ready", result.stdout)
 
     def test_the_listing_looks_back_from_the_watermark_and_asks_for_no_transcript(self):
-        self.export()
+        result = self.export()
+        self.assertEqual(result.returncode, 0, result.stderr)
         floor = StubFathom.WATERMARK_TIME.replace(second=0) - timedelta(hours=72)
 
         for query in self.stub.queries:
@@ -3967,6 +4039,7 @@ class FathomAdapterTest(unittest.TestCase):
 
     def test_a_meeting_with_an_excluded_invitee_is_written_nowhere(self):
         result = self.export()
+        self.assertEqual(result.returncode, 0, result.stderr)
         written = self.everything_written(result)
 
         self.assertIn("1 skipped by invitee domain", result.stdout)
@@ -3980,6 +4053,7 @@ class FathomAdapterTest(unittest.TestCase):
 
     def test_a_ready_meeting_reaches_only_its_side_file(self):
         result = self.export()
+        self.assertEqual(result.returncode, 0, result.stderr)
         side_file = (self.raw / "fathom-101.md").read_text(encoding="utf-8")
         export = self.output.read_text(encoding="utf-8")
 
@@ -3996,6 +4070,7 @@ class FathomAdapterTest(unittest.TestCase):
 
     def test_no_output_stream_carries_a_title_a_summary_an_address_or_the_key(self):
         result = self.export()
+        self.assertEqual(result.returncode, 0, result.stderr)
         streams = result.stdout + result.stderr + self.output.read_text(encoding="utf-8")
 
         for marker in self.CONTENT:
@@ -4006,6 +4081,7 @@ class FathomAdapterTest(unittest.TestCase):
         self.write_ledger_record(fathom_time(StubFathom.WATERMARK_TIME - timedelta(hours=1)))
 
         result = self.export()
+        self.assertEqual(result.returncode, 0, result.stderr)
 
         self.assertIn("1 already in the ledger", result.stdout)
         self.assertFalse((self.raw / "fathom-104.md").exists())
@@ -4015,12 +4091,14 @@ class FathomAdapterTest(unittest.TestCase):
         self.write_ledger_record(fathom_time(StubFathom.WATERMARK_TIME + timedelta(hours=1)))
 
         result = self.export()
+        self.assertEqual(result.returncode, 0, result.stderr)
 
         self.assertIn("0 already in the ledger", result.stdout)
         self.assertTrue((self.raw / "fathom-104.md").exists())
 
     def test_a_meeting_without_a_summary_is_retried_rather_than_recorded(self):
         result = self.export()
+        self.assertEqual(result.returncode, 0, result.stderr)
         records = json.loads(self.ledger.read_text(encoding="utf-8"))
 
         self.assertEqual(sorted(records), ["101", "104"])
@@ -4095,7 +4173,8 @@ class FathomAdapterTest(unittest.TestCase):
         self.assertIn("Transcripts: 2 fetched, 0 unavailable", result.stdout)
 
     def test_a_meeting_file_opens_with_its_title_and_its_sections_in_order(self):
-        self.export()
+        result = self.export()
+        self.assertEqual(result.returncode, 0, result.stderr)
         text = self.meeting_file("101")
         headings = [line for line in text.splitlines() if line.startswith("## ")]
 
@@ -4160,7 +4239,8 @@ class FathomAdapterTest(unittest.TestCase):
                 self.assertNotIn(marker, result.stdout + result.stderr)
 
     def test_an_excluded_meeting_has_no_transcript_requested(self):
-        self.export()
+        result = self.export()
+        self.assertEqual(result.returncode, 0, result.stderr)
 
         self.assertEqual(sorted(self.transcript_ids()), ["101", "104"])
 
@@ -4242,7 +4322,8 @@ class FathomAdapterTest(unittest.TestCase):
 
     @unittest.skipIf(os.name == "nt", "Windows has no mode bits")
     def test_what_it_writes_is_its_owners_alone(self):
-        self.export()
+        result = self.export()
+        self.assertEqual(result.returncode, 0, result.stderr)
 
         self.assertEqual(stat.S_IMODE(self.output.stat().st_mode), 0o600)
         self.assertEqual(stat.S_IMODE(self.raw.stat().st_mode), 0o700)
@@ -4301,12 +4382,14 @@ class FathomAdapterTest(unittest.TestCase):
         self.assertEqual(self.stub.queries, [])
 
     def test_the_environment_key_wins_over_the_file(self):
-        self.export(FATHOM_API_KEY="environment-KEY-MARKER")
+        result = self.export(FATHOM_API_KEY="environment-KEY-MARKER")
+        self.assertEqual(result.returncode, 0, result.stderr)
 
         self.assertEqual(set(self.stub.api_keys), {"environment-KEY-MARKER"})
 
     def test_the_file_key_is_sent_and_written_nowhere(self):
         result = self.export()
+        self.assertEqual(result.returncode, 0, result.stderr)
 
         self.assertEqual(set(self.stub.api_keys), {self.KEY})
         self.assertNotIn("KEY-MARKER", self.everything_written(result).replace(
@@ -4383,10 +4466,12 @@ class FathomKeySetupTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = write_register(directory, register(meetings={"adapter": "fathom"}))
 
-            result = support.run_script(support.script(PLUGIN, "provision.py"),
-                                        KNOWLEDGE_BASE_CONFIG_FILE=str(path), HOME=directory)
+            result = support.succeeded(support.run_script(support.script(PLUGIN, "provision.py"),
+                                                          KNOWLEDGE_BASE_CONFIG_FILE=str(path),
+                                                          HOME=directory))
             body = json.loads(result.stdout)["hookSpecificOutput"]["additionalContext"]
 
             self.assertIn("fathom adapter cannot authenticate", body)
             self.assertIn("FATHOM_API_KEY", body)
             self.assertIn("fathom_credential.py", body)
+

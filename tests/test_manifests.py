@@ -241,6 +241,8 @@ class VersionPropagationTest(unittest.TestCase):
     def last_commit_touching(self, *pathspecs):
         result = self.git("log", "-1", "--format=%H", "--", *pathspecs)
 
+        self.assertEqual(result.returncode, 0, result.stderr)
+
         return result.stdout.strip()
 
     def test_every_versioned_plugin_edit_was_committed_with_its_version_bump(self):
@@ -370,7 +372,7 @@ class InjectorTest(unittest.TestCase):
         injector = support.script("dan-work-routing", "inject_context.py")
         context_file = support.plugin_root("dan-work-routing") / "context" / "primer.md"
 
-        result = support.run_script(injector, arguments=[context_file])
+        result = support.succeeded(support.run_script(injector, arguments=[context_file]))
         payload = json.loads(result.stdout)["hookSpecificOutput"]
 
         self.assertEqual(payload["hookEventName"], "SessionStart")
@@ -404,11 +406,11 @@ class SubagentSettingsNoticeTest(unittest.TestCase):
         )
         arguments = shlex.split(command.replace("${CLAUDE_PLUGIN_ROOT}", str(root)))[2:]
 
-        result = support.run_script(
+        result = support.succeeded(support.run_script(
             support.script("dan-work-routing", "inject_context.py"),
             arguments=arguments,
             **environment,
-        )
+        ))
 
         return json.loads(result.stdout)["hookSpecificOutput"]["additionalContext"]
 
