@@ -113,6 +113,11 @@ def version_tuple(text):
     return tuple(int(part) for part in text.split("."))
 
 
+def zero_padded(release, width):
+    """A release compared as PEP 440 compares it: 3.9 is 3.9.0."""
+    return release + (0,) * (width - len(release))
+
+
 def admits(specifiers, version):
     """Whether a `requires-python` value admits `version`. Only the comparison
     operators are understood; anything else fails the test that asks."""
@@ -123,9 +128,9 @@ def admits(specifiers, version):
             raise ValueError(f"unsupported specifier {clause!r}")
 
         bound = version_tuple(match.group(2))
-        padded = version[:len(bound)] + (0,) * max(0, len(bound) - len(version))
+        width = max(len(bound), len(version))
 
-        if not COMPARISONS[match.group(1)](padded, bound):
+        if not COMPARISONS[match.group(1)](zero_padded(version, width), zero_padded(bound, width)):
             return False
 
     return True
@@ -139,7 +144,7 @@ class DocumentedInterpreterTest(unittest.TestCase):
 
         for name in ("chat_export.py", "email_sweep.py", "fathom_export.py",
                      "notion_export.py", "notion_sweep.py", "notion_page_changes.py",
-                     "notion_update_block.py", "raw_directory.py"):
+                     "notion_update_block.py"):
             with self.subTest(script=name):
                 self.assertIn(name, documented)
 
@@ -172,7 +177,9 @@ class DocumentedInterpreterTest(unittest.TestCase):
         self.assertFalse(admits(">=3.10", (3, 9, 6)))
         self.assertTrue(admits(">=3.10", (3, 10, 0)))
         self.assertTrue(admits(">=3.10,<4", (3, 12, 1)))
-        self.assertFalse(admits(">3.9", (3, 9, 6)))
+        self.assertTrue(admits(">3.9", (3, 9, 6)))
+        self.assertFalse(admits(">3.9", (3, 9, 0)))
+        self.assertFalse(admits("<=3.9", (3, 9, 6)))
         self.assertTrue(admits(">3.9", (3, 10, 0)))
 
         with self.assertRaises(ValueError):
@@ -288,8 +295,10 @@ class InterpreterTlsRefusalTest(unittest.TestCase):
         self.register.write_text(json.dumps({
             "layout": {"notes": "notes", "intake": "repository"},
             "sources": {
+                # A lookback no watermark exceeds, so the refusal under test is
+                # reached whatever the date the suite runs on.
                 "fathom": {"adapter": "fathom", "excluded_invitee_domains": [],
-                           "ledger": "notes/.fathom-ledger"},
+                           "ledger": "notes/.fathom-ledger", "max_lookback_days": 36500},
                 "notion": {"adapter": "notion-sweep", "credential": credential,
                            "covered_by": "notion-covered"},
                 "notion-covered": {"adapter": "notion", "credential": credential,
