@@ -42,6 +42,7 @@ CONTROLLED_VARIABLES = (
     # count as finished, so the filters are the interpreter's own on every machine.
     "PYTHONWARNINGS",
     "PYTHONDEVMODE",
+    "PYTHONWARNDEFAULTENCODING",
 )
 
 

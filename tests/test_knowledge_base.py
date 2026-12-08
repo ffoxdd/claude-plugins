@@ -1072,15 +1072,26 @@ def request(connection, *arguments, real=http.client.HTTPConnection.request, **o
 datetime.datetime = Clock
 http.client.HTTPConnection.request = request
 
-try:
-    runpy.run_path(script, run_name="__main__")
-
-finally:
+def refuse_a_run_that_sent_nothing():
     if not sent:
         sys.stdout.flush()
         print("request clock: the run sent no request, so its clock never advanced",
               file=sys.stderr, flush=True)
         os._exit(%d)
+
+
+# Only a run that ended well is refused for sending nothing: one that crashed or
+# exited with an error keeps its own traceback and status.
+try:
+    runpy.run_path(script, run_name="__main__")
+
+except SystemExit as stop:
+    if stop.code in (None, 0):
+        refuse_a_run_that_sent_nothing()
+
+    raise
+
+refuse_a_run_that_sent_nothing()
 """ % REQUEST_CLOCK_BLIND
 
 
