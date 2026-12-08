@@ -3,7 +3,7 @@
 A bare `python3` is whatever PATH holds, and on macOS that is a 3.9 on LibreSSL,
 which cannot negotiate TLS 1.3. A host that refuses it fails every request, and
 an adapter that reduces failures to exception types and retries them makes that
-look like a flaky network. So two things are pinned here:
+look like a flaky network. So three things are pinned here:
 
   * Every script the plugin's docs tell a session to run with `uv run` declares
     its interpreter in inline metadata (PEP 723) with a floor that excludes 3.9,
@@ -11,6 +11,9 @@ look like a flaky network. So two things are pinned here:
     docs and the scripts cannot drift apart.
   * Session start says `uv` is missing for every adapter that runs on it, and
     says nothing about it when it is there.
+  * A networked adapter refuses, by name and before any request, an interpreter
+    whose `ssl` lacks TLS 1.3. The capability is stood in for; no connection is
+    ever made.
 """
 
 import json
@@ -222,6 +225,155 @@ class UvPrerequisiteTest(unittest.TestCase):
         for adapter in NETWORKED_ADAPTERS:
             with self.subTest(adapter=adapter):
                 self.assertNotIn("'uv'", self.session_start(adapter, self.uv_path))
+
+
+# Runs a script with `ssl.HAS_TLSv1_3` stood in, and with name resolution and every
+# socket connection made to raise, so a refusal that failed to happen shows up as
+# a crash rather than as a request to a real host.
+TLS_STANDIN = """
+import os, runpy, socket, ssl, sys
+
+script, capability = sys.argv[1], sys.argv[2]
+sys.argv = [script, *sys.argv[3:]]
+sys.path.insert(0, os.path.dirname(script))
+ssl.HAS_TLSv1_3 = capability == "capable"
+
+
+class NetworkAttempted(Exception):
+    pass
+
+
+def no_network(*arguments, **options):
+    raise NetworkAttempted()
+
+
+socket.getaddrinfo = no_network
+socket.socket.connect = no_network
+socket.socket.connect_ex = no_network
+runpy.run_path(script, run_name="__main__")
+"""
+
+WATERMARK = "2026-09-20T10:30:45Z"
+
+
+def run_with_tls(capability, path, arguments=(), cwd=None, **environment_overrides):
+    import subprocess
+
+    return subprocess.run(
+        [sys.executable, "-c", TLS_STANDIN, str(path), capability,
+         *[str(argument) for argument in arguments]],
+        capture_output=True,
+        text=True,
+        cwd=cwd,
+        env=support.environment(**environment_overrides),
+    )
+
+
+class InterpreterTlsRefusalTest(unittest.TestCase):
+    """Every networked adapter, pointed at its real https host and run on an
+    interpreter standing in for one without TLS 1.3, refuses by name before its
+    first request, once, without a retry."""
+
+    TOKEN = "Bearer secret-TOKEN-MARKER"
+
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.root = Path(self.directory.name).resolve()
+        self.output = self.root / "inbox" / "export.md"
+        claude_config = {"mcpServers": {"notion": {
+            "env": {"OPENAPI_MCP_HEADERS": json.dumps({"Authorization": self.TOKEN})}}}}
+        (self.root / ".claude.json").write_text(json.dumps(claude_config))
+        credential = {"claude_config": str(self.root / ".claude.json")}
+        self.register = self.root / ".knowledge-base.json"
+        self.register.write_text(json.dumps({
+            "layout": {"notes": "notes", "intake": "repository"},
+            "sources": {
+                "fathom": {"adapter": "fathom", "excluded_invitee_domains": [],
+                           "ledger": "notes/.fathom-ledger"},
+                "notion": {"adapter": "notion-sweep", "credential": credential,
+                           "covered_by": "notion-covered"},
+                "notion-covered": {"adapter": "notion", "credential": credential,
+                                   "covered_locations": [{"name": "Hub", "id": "hub"}]},
+            },
+        }))
+        self.body = self.root / "body.json"
+        self.body.write_text(json.dumps({"paragraph": {"rich_text": []}}))
+
+    def tearDown(self):
+        self.directory.cleanup()
+
+    def runs(self):
+        return {
+            "fathom_export.py": [WATERMARK, self.output],
+            "notion_export.py": [WATERMARK, self.output, "--source", "notion-covered"],
+            "notion_sweep.py": [WATERMARK, self.output],
+            "notion_page_changes.py": ["some-page", WATERMARK],
+            "notion_update_block.py": ["some-block", self.body],
+        }
+
+    def run_adapter(self, name, arguments):
+        return run_with_tls("incapable", SKILL_SCRIPTS / name, arguments, cwd=self.root,
+                            KNOWLEDGE_BASE_CONFIG_FILE=str(self.register),
+                            HOME=str(self.root), FATHOM_API_KEY="KEY-MARKER")
+
+    def test_each_networked_adapter_refuses_the_interpreter_by_name(self):
+        for name, arguments in self.runs().items():
+            with self.subTest(adapter=name):
+                result = self.run_adapter(name, arguments)
+
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertEqual(result.stdout, "")
+                self.assertIn(sys.executable, result.stderr)
+                self.assertIn("cannot negotiate TLS 1.3", result.stderr)
+                self.assertIn("uv run", result.stderr)
+                self.assertEqual(result.stderr.count("TLS 1.3, which"), 1)
+                self.assertNotIn("NetworkAttempted", result.stderr)
+                self.assertNotIn("Traceback", result.stderr)
+                self.assertNotIn("TOKEN-MARKER", result.stderr)
+                self.assertNotIn("KEY-MARKER", result.stderr)
+                self.assertFalse(self.output.exists())
+
+
+class TlsCapabilityCheckTest(unittest.TestCase):
+    """The shared check itself, under each stood-in capability."""
+
+    PROGRAM = """
+import sys
+import transport_security
+
+try:
+    transport_security.require_tls_1_3(sys.argv[1])
+except transport_security.InterpreterRefused as refusal:
+    print("refused:", refusal)
+else:
+    print("allowed")
+"""
+
+    def check(self, capability, api_base):
+        probe = Path(self.directory.name) / "probe.py"
+        probe.write_text(self.PROGRAM)
+        result = support.succeeded(run_with_tls(capability, probe, [api_base],
+                                                PYTHONPATH=str(SKILL_SCRIPTS)))
+
+        return result.stdout
+
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+
+    def tearDown(self):
+        self.directory.cleanup()
+
+    def test_an_https_base_is_refused_without_tls_1_3(self):
+        output = self.check("incapable", "https://api.example.invalid/v1")
+
+        self.assertTrue(output.startswith("refused:"), output)
+        self.assertIn("api.example.invalid", output)
+
+    def test_an_https_base_is_allowed_with_tls_1_3(self):
+        self.assertEqual(self.check("capable", "https://api.example.invalid/v1"), "allowed\n")
+
+    def test_an_http_base_needs_no_tls(self):
+        self.assertEqual(self.check("incapable", "http://127.0.0.1:9/v1"), "allowed\n")
 
 
 if __name__ == "__main__":

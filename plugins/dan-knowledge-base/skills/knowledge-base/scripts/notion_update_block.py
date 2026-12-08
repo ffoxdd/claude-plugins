@@ -6,8 +6,9 @@
 # Run with `uv run`, which picks the interpreter from the block above rather than
 # from PATH. 3.10 is the floor because it is the first Python to require OpenSSL
 # 1.1.1, and with it TLS 1.3 (PEP 644); it excludes macOS's /usr/bin/python3, a 3.9
-# on LibreSSL that some hosts refuse. The code itself stays importable by 3.9,
-# which the test suite may run it under.
+# on LibreSSL that some hosts refuse. transport_security.py says what the floor
+# does not guarantee. The code itself stays importable by 3.9, which the test
+# suite may run it under.
 """Update one Notion block from a JSON body file, over the REST API.
 
 The Notion MCP server's `update-a-block` tool cannot send most block updates: it
@@ -45,6 +46,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import notion_credential
 from notion_api import DEFAULT_API_BASE, EXIT_REFUSED, ExportError, Notion
+from transport_security import InterpreterRefused
 
 
 def text_lengths(block):
@@ -67,7 +69,8 @@ def main(argv=None):
         body = json.loads(Path(arguments.body).read_text(encoding="utf-8"))
         notion = Notion(DEFAULT_API_BASE, notion_credential.authorization({}))
 
-    except (OSError, json.JSONDecodeError, notion_credential.CredentialError) as error:
+    except (OSError, json.JSONDecodeError, notion_credential.CredentialError,
+            InterpreterRefused) as error:
         print(f"notion_update_block: {type(error).__name__}: {error}", file=sys.stderr)
 
         return EXIT_REFUSED

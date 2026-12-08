@@ -6,8 +6,9 @@
 # Run with `uv run`, which picks the interpreter from the block above rather than
 # from PATH. 3.10 is the floor because it is the first Python to require OpenSSL
 # 1.1.1, and with it TLS 1.3 (PEP 644); it excludes macOS's /usr/bin/python3, a 3.9
-# on LibreSSL that some hosts refuse. The code itself stays importable by 3.9,
-# which the test suite may run it under.
+# on LibreSSL that some hosts refuse. transport_security.py says what the floor
+# does not guarantee. The code itself stays importable by 3.9, which the test
+# suite may run it under.
 """Assemble an incremental chat intake from every conversation you're in.
 
 The `chat` adapter, and the **mechanical half only**: fetch, filter noise, group
