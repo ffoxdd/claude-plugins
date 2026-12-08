@@ -1,6 +1,6 @@
 # Note types
 
-Three kinds of note need different behaviour on sync, and getting the kind
+Four kinds of note need different behaviour on sync, and getting the kind
 wrong is what makes a knowledge base expensive to maintain rather than merely
 imperfect. The kind is declared in the note's own frontmatter, so adding a note
 never means editing a list elsewhere.
@@ -51,6 +51,63 @@ written. A log **is never read in order to be written** — a new entry is
 inserted without loading what came before, so its cost per sync is constant —
 and nothing in it rots, because every entry is a timestamped statement of what
 was true when written.
+
+## Mirror — a copy of a document edited elsewhere
+
+```
+---
+note-type: mirror
+mirror-of: <the source document's address>
+mirrored: YYYY-MM-DD
+---
+```
+
+A copy of a document people edit somewhere else, such as a shared page the team
+maintains, kept here so it is greppable beside the rest. `mirror-of` names the
+one document it copies, by a URL or whatever address a reader can open, so the
+copy never has to be traced back to its source by its title. `mirrored` is the
+day the copy was taken, so a reader weighing it against a newer note knows its
+age.
+
+**Nothing writes a mirror but a replacement of the whole copy, and only when
+asked for.** A sync never writes it, neither to add what it learned nor to
+refresh the copy, and a session asked to edit it by hand does not: the change
+belongs in the source document, and the session says so. The source is the one
+people read and change, so an edit made only to the copy is lost the next time
+the copy is replaced, and one the copy alone carries is a fork nobody else
+sees. One rule outranks this one: a mirror found holding anything that must
+never enter the repository has it removed at once, or the note deleted, and the
+session tells the person. That edit is to the repository's benefit, not a
+change to the document.
+
+A mirror changes nothing about where a sync's knowledge goes: a fact lands in
+the note that owns its subject, exactly as it would if the
+mirror were not there, so nothing waits on the mirror to be recorded. When that
+fact is one the source document should also carry, the sync's report says so;
+the person changes the document.
+
+Replacing the copy is no part of a sync, and it reads a source all the same.
+The test is whether a sync in this session could read that document directly;
+where it could not, the replacement is refused and the session says why. So
+whatever the sync procedure puts before and around a read of that source holds
+here unchanged: the source's kit is loaded and its checks run before the first
+call, a source whose kit is missing is not read, a source a covered gate
+stands in front of is never read, and where the register requires a session
+(`session.required_variable`), only that session reads it.
+Taking the first copy is a replacement like any other, and the session
+writes `mirror-of` and `mirrored` as part of it. The source is the document `mirror-of`
+names; a mirror without one is not replaced until the person names its source
+and the key records it. The copy is the whole document as it stands, never
+the changes since `mirrored`: a tool that reports changes is read from before
+the document existed, or not used, and a document that cannot be read whole is
+not mirrored. A read that says it left part of the document out is not a whole
+read, whatever its exit status: the page-changes tool reads a page listed
+under `newest_first_pages` only from the top, so it cannot copy one. The copy replaces everything below the frontmatter and
+sets `mirrored` to the day it was taken; the rest of the frontmatter stays as
+it was, so the note is still a mirror of the same document afterwards. It is a
+note like any other: a version holding anything that must never enter the
+repository (an individual whose case it records, a credential, a third party's
+numbers) is not copied.
 
 ## The snapshot/log pair
 

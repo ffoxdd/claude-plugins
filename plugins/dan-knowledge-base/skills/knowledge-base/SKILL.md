@@ -116,12 +116,15 @@ pattern has no opinion about.
 ## Note types decide how a note is updated
 
 Every note in `notes/` is an **accumulator by default** — enriched in place,
-never replaced wholesale. Two other kinds declare themselves in the note's own
+never replaced wholesale. Three other kinds declare themselves in the note's own
 frontmatter: `note-type: snapshot` (rewritten whole each sync, describing only
-what is true now) and `note-type: log` (append-only, newest first, entries never
-revised). Check the frontmatter of the note in front of you; there is no central
-list to maintain. Full semantics, the snapshot/log pair, and the queue pattern
-for expensive output documents: `references/note-types.md`.
+what is true now), `note-type: log` (append-only, newest first, entries never
+revised) and `note-type: mirror` (a copy of the document its `mirror-of` key
+names, edited elsewhere: replaced whole when asked and otherwise never
+written, by a sync or by hand, except to remove what must never be in the
+repository). Check the frontmatter of the note in front of you;
+there is no central list to maintain. Full semantics, the snapshot/log pair, and
+the queue pattern for expensive output documents: `references/note-types.md`.
 
 ## Watermark discipline
 
@@ -184,7 +187,7 @@ notes, advances the watermarks, commits, and leaves the push.
    each item is a released digest, never the raw file — per each note's type: insert a
    dated entry at the top of a log without reading the rest; rewrite a snapshot
    whole, deleting what the new information retires; add to or correct the
-   relevant section of an accumulator.
+   relevant section of an accumulator; never write a mirror.
 8. **Move each processed intake file to `<intake>/processed/`.**
 9. **Write the new watermarks**, with a per-source note — including the
    no-change and the skipped ones.
@@ -598,7 +601,7 @@ means it expired and needs a fresh sign-in.
 
 ## References
 
-- `references/note-types.md` — accumulators, snapshots, logs, queues
+- `references/note-types.md` — accumulators, snapshots, logs, mirrors, queues
 - `references/sweep-economics.md` — why the sweep costs more than the writing
 - `references/adding-a-source.md` — interrogating a new source before trusting it
 - `references/configuring-sources.md` — where per-repo configuration lives
