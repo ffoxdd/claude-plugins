@@ -64,7 +64,10 @@ if __name__ == "__main__":
     try:
         main()
 
-    except Exception:
-        pass
+    except Exception as error:
+        # Fails open, so a broken hook never blocks the call it inspects. The
+        # crash is still named, by type alone, so it is never mistaken for a
+        # quiet pass.
+        print(f"command_style_guard: failed open ({type(error).__name__})", file=sys.stderr)
 
     sys.exit(0)

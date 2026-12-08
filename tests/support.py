@@ -164,6 +164,47 @@ def run_script(path, arguments=(), stdin="", cwd=None, **environment_overrides):
     )
 
 
+# Runs a script with one function it calls replaced by one that raises, so a test
+# can see what its crash handling does without editing the shipped file. The
+# exception's message stands for an intake file name, which must not reach output.
+CRASH = """
+import importlib, os, runpy, sys
+
+script, target = sys.argv[1], sys.argv[2]
+sys.argv = [script, *sys.argv[3:]]
+sys.path.insert(0, os.path.dirname(script))
+
+
+class InjectedCrash(Exception):
+    pass
+
+
+def crash(*arguments, **options):
+    raise InjectedCrash(%r)
+
+
+module_name, attribute = target.split(":")
+setattr(importlib.import_module(module_name), attribute, crash)
+runpy.run_path(script, run_name="__main__")
+"""
+
+CRASH_MESSAGE = "processed/CRASH-NAME-MARKER.md"
+
+
+def run_crashing(path, target, arguments=(), stdin="", cwd=None, **environment_overrides):
+    """`path` run as run_script runs it, with `target` ("module:function") raising
+    InjectedCrash whenever it is called."""
+    return subprocess.run(
+        [sys.executable, "-c", CRASH % CRASH_MESSAGE, str(path), target,
+         *[str(argument) for argument in arguments]],
+        input=stdin,
+        capture_output=True,
+        text=True,
+        cwd=cwd,
+        env=environment(**environment_overrides),
+    )
+
+
 def hook_decision(path, command, **environment_overrides):
     """The PreToolUse decision for a Bash command: 'deny', or None when it passes."""
     payload = json.dumps({"tool_input": {"command": command}})
@@ -187,6 +228,17 @@ def succeeded(result):
             f"{result.returncode}, stderr: {result.stderr!r}")
 
     return result
+
+
+def assert_crash_seen(case, result, line):
+    """A run_crashing `result` failed open and said so: exit status 0, `line` alone
+    on stderr, the exception's message nowhere, and succeeded() refusing it."""
+    case.assertEqual(result.returncode, 0, result.stderr)
+    case.assertEqual(result.stderr, line + "\n")
+    case.assertNotIn("CRASH-NAME-MARKER", result.stdout + result.stderr)
+
+    with case.assertRaises(AssertionError):
+        succeeded(result)
 
 
 def frontmatter(path):

@@ -152,5 +152,19 @@ class HookWiringTest(unittest.TestCase):
         self.assertTrue(any("agent_model_guard.py" in command for command in commands))
 
 
+
+class CrashTest(GuardCase):
+    def test_a_crash_fails_open_and_is_named_by_type(self):
+        """The guard swallows its own crash so a broken hook never blocks a spawn,
+        which leaves a crash looking exactly like a permit unless it is named on
+        stderr."""
+        payload = json.dumps({"tool_name": "Agent", "tool_input": UNNAMED})
+        result = support.run_crashing(GUARD, "json:load", stdin=payload,
+                                      CLAUDE_CONFIG_DIR=str(self.home))
+
+        self.assertEqual(result.stdout, "")
+        support.assert_crash_seen(self, result, "agent_model_guard: failed open (InjectedCrash)")
+
+
 if __name__ == "__main__":
     unittest.main()

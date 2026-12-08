@@ -59,5 +59,18 @@ class DecisionTest(unittest.TestCase):
         self.assertEqual(result.stdout.strip(), "")
 
 
+
+class CrashTest(unittest.TestCase):
+    def test_a_crash_fails_open_and_is_named_by_type(self):
+        """The guard swallows its own crash so a broken hook never blocks a
+        command, which leaves a crash looking exactly like a permit unless it is
+        named on stderr."""
+        payload = '{"tool_input": {"command": "cd /tmp && git status"}}'
+        result = support.run_crashing(GUARD, "json:load", stdin=payload)
+
+        self.assertEqual(result.stdout, "")
+        support.assert_crash_seen(self, result, "command_style_guard: failed open (InjectedCrash)")
+
+
 if __name__ == "__main__":
     unittest.main()
