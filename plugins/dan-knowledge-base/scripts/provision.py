@@ -57,7 +57,9 @@ import retention
 
 # What each adapter needs beyond what this plugin ships: the shipped commands it
 # runs, so a shadowed one is caught, and the tools the plugin cannot supply at all.
-# Keyed by the `adapter` value in a register entry.
+# Keyed by the `adapter` value in a register entry. Every adapter is a `uv run`
+# script that declares its own Python, so every one needs `uv`; this hook itself
+# stays on plain python3, since it runs in sessions that declare no adapter.
 ADAPTER_REQUIREMENTS = {
     "chat": {
         "scripts": ("slack-client",),
@@ -69,15 +71,15 @@ ADAPTER_REQUIREMENTS = {
     },
     "fathom": {
         "scripts": (),
-        "commands": (),
+        "commands": ("uv",),
     },
     "notion": {
         "scripts": (),
-        "commands": (),
+        "commands": ("uv",),
     },
     "notion-sweep": {
         "scripts": (),
-        "commands": (),
+        "commands": ("uv",),
     },
 }
 

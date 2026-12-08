@@ -122,12 +122,21 @@ nothing may assume its own location or reach outside itself:
 
 ## Python 3, standard library only
 
-Every script is invoked as `python3` — the one interpreter present on every
-platform Claude Code runs on, including Windows, where its Bash tool is Git
-Bash. No hook may depend on sh, zsh, or jq, and nothing may require a package
-install. CI runs the suite on macOS, Linux, and Windows for that reason; with
-auto-update on, `main` is the release channel, so a green suite is what stands
-between a push and everyone's next session.
+Every hook, and every script a hook runs or a plugin is set up with, is invoked
+as `python3` — the one interpreter present on every platform Claude Code runs
+on, including Windows, where its Bash tool is Git Bash. No hook may depend on
+sh, zsh, or jq, and nothing a hook runs may require a package install. CI runs
+the suite on macOS, Linux, and Windows for that reason; with auto-update on,
+`main` is the release channel, so a green suite is what stands between a push
+and everyone's next session.
+
+A script a skill has a session run on purpose, such as a knowledge-base
+adapter, runs under `uv run` instead, with the Python it needs (and any
+dependency) declared in its own inline metadata (PEP 723). Which `python3` PATH
+holds varies by machine, and macOS's is a 3.9 on a TLS library some hosts
+refuse; `uv` is a prerequisite only for the people who use such a script. Keep
+its code importable by 3.9 all the same: the suite runs it under whatever Python
+runs the suite.
 
 ## Renaming or removing a plugin
 

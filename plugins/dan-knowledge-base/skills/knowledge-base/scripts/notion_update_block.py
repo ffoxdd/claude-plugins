@@ -1,4 +1,13 @@
-#!/usr/bin/env python3
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.10"
+# dependencies = []
+# ///
+# Run with `uv run`, which picks the interpreter from the block above rather than
+# from PATH. 3.10 is the floor because it is the first Python to require OpenSSL
+# 1.1.1, and with it TLS 1.3 (PEP 644); it excludes macOS's /usr/bin/python3, a 3.9
+# on LibreSSL that some hosts refuse. The code itself stays importable by 3.9,
+# which the test suite may run it under.
 """Update one Notion block from a JSON body file, over the REST API.
 
 The Notion MCP server's `update-a-block` tool cannot send most block updates: it
@@ -10,7 +19,7 @@ person's row in a weekly team table, say) has no other edit route.
 This sends the body as written, with the credential the other Notion scripts use
 (the MCP server's own token, read from Claude Code's config):
 
-    python3 <SKILL_DIR>/scripts/notion_update_block.py <block id> <body.json>
+    uv run <SKILL_DIR>/scripts/notion_update_block.py <block id> <body.json>
 
 The body file is exactly what `PATCH /v1/blocks/{id}` takes, for example a table
 row, whose `cells` must list every column, an empty list for a blank cell:

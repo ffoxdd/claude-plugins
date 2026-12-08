@@ -23,9 +23,10 @@ to confirm before moving on.
    to nothing, the plugin is not installed in this session; have them check
    `/plugin` rather than adding a symlink that goes stale at the next version.
 
-3. **`uv`.** The email and chat adapters and the bundled `slack-client` are
-   `uv run --script` files with inline dependencies, so nothing works without
-   it. Nothing here installs it; give them Astral's own installer —
+3. **`uv`.** Every adapter, the tools the skill runs beside them, and the
+   bundled `slack-client` are `uv run` scripts that declare their own Python and
+   dependencies inline, so none of them works without it. Nothing here
+   installs it; give them Astral's own installer —
    `curl -LsSf https://astral.sh/uv/install.sh | sh` on macOS and Linux,
    `powershell -c "irm https://astral.sh/uv/install.ps1|iex"` on Windows — and
    re-check with `uv --version`.
@@ -64,11 +65,11 @@ to confirm before moving on.
 
    **The notion adapter's credential** works the same way: it borrows the Notion
    MCP server's token from Claude Code's config, so the fix for "no Notion token"
-   is adding that server at user scope. It needs no `uv`, only `python3`. A token
-   that is present but rejected (401) means the integration was revoked or
-   rotated, so it needs a new token in the MCP server's config. A 404 on a listed
-   location means the page is not shared with that integration, and the fix is
-   in Notion's own sharing settings. Never print the token to check it.
+   is adding that server at user scope. A token that is present but rejected
+   (401) means the integration was revoked or rotated, so it needs a new token
+   in the MCP server's config. A 404 on a listed location means the page is not
+   shared with that integration, and the fix is in Notion's own sharing
+   settings. Never print the token to check it.
 
    **The fathom adapter's credential** is its own, since there is no other
    tool's to borrow: a Fathom API key, generated under Fathom's settings, which
@@ -87,8 +88,8 @@ to confirm before moving on.
    writes the file readable by its owner alone, and prints only the path; it runs
    the same on Windows. A key file others can read is refused on macOS and
    Linux, and the fix is `chmod 600` on it. A key present but rejected (401)
-   was revoked or rotated, and needs storing again. It needs no `uv`, only
-   `python3`. Never print the key, read the key file, or echo the variable to
+   was revoked or rotated, and needs storing again. Storing a key needs no
+   `uv`, only `python3`; the adapter that reads it runs under `uv`. Never print the key, read the key file, or echo the variable to
    check it: `provision.py` answers whether one is usable.
 
 6. **What the directly-queried sources need.** For every source whose entry

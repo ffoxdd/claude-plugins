@@ -35,7 +35,7 @@ sequences the work.
 
 4. **Verify intake is outside the repository.** The failure here is committing
    the material the whole pattern exists to keep out, so prove it: run
-   `python3 "${CLAUDE_PLUGIN_ROOT}/skills/knowledge-base/scripts/raw_directory.py"`
+   `uv run "${CLAUDE_PLUGIN_ROOT}/skills/knowledge-base/scripts/raw_directory.py"`
    from the repository and confirm the path it prints is not inside it. A
    register that keeps intake in the repository instead is proved with
    `git -C <repo> check-ignore -v inbox/probe.txt`, which must report the rule.
@@ -56,7 +56,7 @@ sequences the work.
      you, not as an app — read `references/chat-sources.md` before adopting it.
    - **`fathom`** — exports the meeting summaries a Fathom API key can see,
      one raw file per meeting, and skips every meeting with an invitee
-     from a domain the register excludes. Needs `python3` and a key, stored
+     from a domain the register excludes. Needs `uv` and a key, stored
      once with the plugin's `scripts/fathom_credential.py`.
    - **No adapter** — a source the model queries directly through its MCP
      server or CLI. The right default for anything with a server-side watermark
