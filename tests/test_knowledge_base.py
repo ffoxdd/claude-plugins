@@ -1035,8 +1035,13 @@ def wait_for_file(case, path, process):
 # until the first HTTP request is sent, and an hour later for every request after
 # that. Which side of the first request the clock was read on is then a fact of the
 # run, not a comparison of two clocks a step of the real one could reorder.
+# Requests are counted where every urllib opener sends them, in http.client, and a
+# run that sent none exits with REQUEST_CLOCK_BLIND: a clock that never advanced
+# cannot tell an early reading from a late one.
+REQUEST_CLOCK_BLIND = 97
+
 REQUEST_CLOCK = """
-import datetime, runpy, sys, urllib.request
+import datetime, http.client, os, runpy, sys
 
 script, base = sys.argv[1], datetime.datetime.fromisoformat(sys.argv[2])
 sys.argv = [script, *sys.argv[3:]]
@@ -1052,16 +1057,25 @@ class Clock(datetime.datetime):
         return moment.astimezone(tz) if tz else moment.astimezone().replace(tzinfo=None)
 
 
-def urlopen(*arguments, real=urllib.request.urlopen, **options):
-    sent.append(arguments[0])
+def request(connection, *arguments, real=http.client.HTTPConnection.request, **options):
+    sent.append(arguments)
 
-    return real(*arguments, **options)
+    return real(connection, *arguments, **options)
 
 
 datetime.datetime = Clock
-urllib.request.urlopen = urlopen
-runpy.run_path(script, run_name="__main__")
-"""
+http.client.HTTPConnection.request = request
+
+try:
+    runpy.run_path(script, run_name="__main__")
+
+finally:
+    if not sent:
+        sys.stdout.flush()
+        print("request clock: the run sent no request, so its clock never advanced",
+              file=sys.stderr, flush=True)
+        os._exit(%d)
+""" % REQUEST_CLOCK_BLIND
 
 
 def run_with_request_clock(script, base, arguments, **environment_overrides):
