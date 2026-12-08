@@ -71,7 +71,7 @@ def in_module(function_call, environment=None):
     )
     result = subprocess.run(
         [sys.executable, "-c", program], capture_output=True, text=True, check=True,
-        env=environment,
+        env=environment, timeout=support.HANG_TIMEOUT_SECONDS,
     )
 
     return result.stdout.strip()
@@ -177,7 +177,8 @@ class RegisterDiscoveryTest(unittest.TestCase):
             "else: print('NO ERROR RAISED')"
         )
         result = subprocess.run(
-            [sys.executable, "-c", program], capture_output=True, text=True, check=True
+            [sys.executable, "-c", program], capture_output=True, text=True, check=True,
+            timeout=support.HANG_TIMEOUT_SECONDS,
         )
 
         return result.stdout.strip()
@@ -206,7 +207,8 @@ class ConfiguredPathTest(unittest.TestCase):
                 "else: print('ALLOWED')"
             )
             result = subprocess.run(
-                [sys.executable, "-c", program], capture_output=True, text=True, check=True
+                [sys.executable, "-c", program], capture_output=True, text=True, check=True,
+                timeout=support.HANG_TIMEOUT_SECONDS,
             )
 
             self.assertEqual(result.stdout.strip(), "refused")
@@ -485,7 +487,8 @@ class RetentionTest(unittest.TestCase):
                                                  "sources": {}})
 
     def work_tree(self, ignored="inbox/\n"):
-        subprocess.run(["git", "-C", str(self.root), "init", "--quiet"], check=True)
+        subprocess.run(["git", "-C", str(self.root), "init", "--quiet"], check=True,
+                       timeout=support.HANG_TIMEOUT_SECONDS)
         (self.root / ".gitignore").write_text(ignored, encoding="utf-8")
 
     def intake_file(self, relative, age=0):
@@ -964,7 +967,8 @@ class ScaffoldTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             self.in_repository(directory)
             self.scaffold(directory)
-            subprocess.run(["git", "init", "-q", directory], check=True, capture_output=True)
+            subprocess.run(["git", "init", "-q", directory], check=True, capture_output=True,
+                           timeout=support.HANG_TIMEOUT_SECONDS)
 
             for relative in ("inbox/20260818_raw.txt", "inbox/processed/20260817_done.txt"):
                 (Path(directory) / relative).write_text("raw content")
@@ -973,6 +977,7 @@ class ScaffoldTest(unittest.TestCase):
                     ignored = subprocess.run(
                         ["git", "-C", directory, "check-ignore", relative],
                         capture_output=True, text=True,
+                        timeout=support.HANG_TIMEOUT_SECONDS,
                     )
                     self.assertEqual(ignored.returncode, 0, f"{relative} is NOT ignored")
 
@@ -981,13 +986,15 @@ class ScaffoldTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             self.in_repository(directory)
             self.scaffold(directory)
-            subprocess.run(["git", "init", "-q", directory], check=True, capture_output=True)
+            subprocess.run(["git", "init", "-q", directory], check=True, capture_output=True,
+                           timeout=support.HANG_TIMEOUT_SECONDS)
 
             for relative in (".knowledge-base.json", "notes/.sync-state", "inbox/.gitkeep"):
                 with self.subTest(path=relative):
                     ignored = subprocess.run(
                         ["git", "-C", directory, "check-ignore", relative],
                         capture_output=True, text=True,
+                        timeout=support.HANG_TIMEOUT_SECONDS,
                     )
                     self.assertEqual(ignored.returncode, 1, f"{relative} is ignored, or git "
                                                             f"failed: {ignored.stderr}")
@@ -1059,19 +1066,20 @@ def adapter(name):
     return support.plugin_root(PLUGIN) / ADAPTER_SCRIPTS / name
 
 
-# Far beyond any normal duration: reaching it is a hang, reported as a failure.
-HANG_PROTECTION_SECONDS = 120
+def wait_for_run(case, process, reached, what):
+    """Returns once `reached()` is true of the running `process`. A run that ends
+    first, or a wait that reaches the hang protection, fails naming `what`."""
+    deadline = time.monotonic() + support.HANG_TIMEOUT_SECONDS
+
+    while not reached():
+        case.assertIsNone(process.poll(), f"the run ended before {what}")
+        case.assertLess(time.monotonic(), deadline, f"hang protection: the run never got to {what}")
+        threading.Event().wait(0.02)
 
 
 def wait_for_file(case, path, process):
-    """Returns once `process` (or a child of it) has created `path`. A run that
-    ends first, or a wait that reaches the hang protection, fails by name."""
-    deadline = time.monotonic() + HANG_PROTECTION_SECONDS
-
-    while not path.exists():
-        case.assertIsNone(process.poll(), f"the run ended before creating {path.name}")
-        case.assertLess(time.monotonic(), deadline, f"hang protection: no {path.name}")
-        threading.Event().wait(0.02)
+    """Returns once `process` (or a child of it) has created `path`."""
+    wait_for_run(case, process, path.exists, f"creating {path.name}")
 
 
 # Runs an adapter with the wall clock it reads under the test's control: `base`
@@ -1138,7 +1146,8 @@ def run_with_request_clock(script, base, arguments, **environment_overrides):
     return subprocess.run(
         [sys.executable, "-c", REQUEST_CLOCK, str(script), base.isoformat(),
          *[str(argument) for argument in arguments]],
-        capture_output=True, text=True, env=support.environment(**environment_overrides))
+        capture_output=True, text=True, env=support.environment(**environment_overrides),
+        timeout=support.HANG_TIMEOUT_SECONDS)
 
 
 def printed_watermark(result):
@@ -1420,6 +1429,7 @@ class ChatClientInvocationTest(unittest.TestCase):
             capture_output=True,
             text=True,
             check=True,
+            timeout=support.HANG_TIMEOUT_SECONDS,
         )
 
         return json.loads(result.stdout)
@@ -1587,7 +1597,8 @@ class ChatAdapterTest(unittest.TestCase):
 
     @unittest.skipIf(shutil.which("git") is None, "needs git")
     def test_a_folder_git_does_not_ignore_is_refused_before_any_fetch(self):
-        subprocess.run(["git", "-C", str(self.root), "init", "--quiet"], check=True)
+        subprocess.run(["git", "-C", str(self.root), "init", "--quiet"], check=True,
+                       timeout=support.HANG_TIMEOUT_SECONDS)
 
         result = self.export()
 
@@ -1599,7 +1610,8 @@ class ChatAdapterTest(unittest.TestCase):
 
     @unittest.skipIf(shutil.which("git") is None, "needs git")
     def test_a_folder_git_ignores_is_accepted(self):
-        subprocess.run(["git", "-C", str(self.root), "init", "--quiet"], check=True)
+        subprocess.run(["git", "-C", str(self.root), "init", "--quiet"], check=True,
+                       timeout=support.HANG_TIMEOUT_SECONDS)
         (self.root / ".gitignore").write_text("inbox/\n", encoding="utf-8")
 
         result = self.export()
@@ -1765,7 +1777,7 @@ class ChatAdapterTest(unittest.TestCase):
 
                 self.assertTrue((self.raw / "C001.md").exists())
                 process.send_signal(getattr(signal, name))
-                _, stderr = process.communicate(timeout=60)
+                _, stderr = process.communicate(timeout=support.HANG_TIMEOUT_SECONDS)
 
                 self.assertEqual(process.returncode, 128 + getattr(signal, name))
                 self.assertIn("the files this run wrote were removed", stderr)
@@ -1910,7 +1922,8 @@ class ChatAdapterTest(unittest.TestCase):
 
     @unittest.skipIf(shutil.which("git") is None, "needs git")
     def test_an_output_git_does_not_ignore_is_refused_before_any_fetch(self):
-        subprocess.run(["git", "-C", str(self.root), "init", "--quiet"], check=True)
+        subprocess.run(["git", "-C", str(self.root), "init", "--quiet"], check=True,
+                       timeout=support.HANG_TIMEOUT_SECONDS)
         (self.root / ".gitignore").write_text("inbox/chat/\n", encoding="utf-8")
 
         result = self.export()
@@ -2376,7 +2389,8 @@ class NotionAdapterTest(unittest.TestCase):
 
     @unittest.skipIf(shutil.which("git") is None, "needs git")
     def test_a_folder_git_does_not_ignore_is_refused_before_any_request(self):
-        subprocess.run(["git", "-C", str(self.root), "init", "--quiet"], check=True)
+        subprocess.run(["git", "-C", str(self.root), "init", "--quiet"], check=True,
+                       timeout=support.HANG_TIMEOUT_SECONDS)
 
         result = self.export()
 
@@ -4044,7 +4058,7 @@ class StubFathom:
 
                 if identifier == stub.held_transcript:
                     stub.holding.set()
-                    stub.release.wait(timeout=60)
+                    stub.release.wait(timeout=support.HANG_TIMEOUT_SECONDS)
 
                 if identifier in stub.transcript_statuses:
                     return self.reply(stub.transcript_statuses[identifier],
@@ -4395,18 +4409,20 @@ class FathomAdapterTest(unittest.TestCase):
              str(self.output)],
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
             env=support.environment(KNOWLEDGE_BASE_CONFIG_FILE=str(self.config)))
+        self.addCleanup(process.kill)
 
-        self.assertTrue(self.stub.holding.wait(timeout=60))
+        wait_for_run(self, process, self.stub.holding.is_set, "requesting the held transcript")
         self.assertTrue((self.raw / "fathom-101.md").exists())
         process.send_signal(signal.SIGTERM)
-        process.communicate(timeout=60)
+        process.communicate(timeout=support.HANG_TIMEOUT_SECONDS)
 
         self.assertEqual(process.returncode, 128 + signal.SIGTERM)
         self.assertEqual(list(self.raw.iterdir()), [])
         self.assertFalse(self.output.exists())
 
     def make_work_tree(self, ignored):
-        subprocess.run(["git", "-C", str(self.root), "init", "--quiet"], check=True)
+        subprocess.run(["git", "-C", str(self.root), "init", "--quiet"], check=True,
+                       timeout=support.HANG_TIMEOUT_SECONDS)
         (self.root / ".gitignore").write_text("inbox/\n" if ignored else "", encoding="utf-8")
 
     @unittest.skipIf(shutil.which("git") is None, "needs git")
@@ -4572,7 +4588,8 @@ class FathomKeySetupTest(unittest.TestCase):
             f"sys.exit(fathom_credential.main(['--key-file', {str(path)!r}]))"
         )
 
-        return subprocess.run([sys.executable, "-c", program], capture_output=True, text=True)
+        return subprocess.run([sys.executable, "-c", program], capture_output=True, text=True,
+                              timeout=support.HANG_TIMEOUT_SECONDS)
 
     def test_the_key_is_stored_privately_and_only_the_path_printed(self):
         with tempfile.TemporaryDirectory() as directory:

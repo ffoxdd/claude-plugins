@@ -273,6 +273,7 @@ def run_with_tls(capability, path, arguments=(), cwd=None, **environment_overrid
         text=True,
         cwd=cwd,
         env=support.environment(**environment_overrides),
+        timeout=support.HANG_TIMEOUT_SECONDS,
     )
 
 
