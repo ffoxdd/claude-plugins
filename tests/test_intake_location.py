@@ -478,12 +478,16 @@ class ProvisionCrashTest(StateHomeCase):
         support.assert_crash_seen(self, result, "provision: failed open (InjectedCrash)")
 
     def test_a_crash_in_retention_costs_its_line_and_is_named_by_type(self):
-        self.write(state_layout(retention_days=30))
+        """The register requires a session this run is not in, so there is a note
+        the crash must not silence."""
+        self.write(state_layout(retention_days=30), session={"required_variable": SESSION_VARIABLE})
 
         result = self.run_crashing("retention:enforce")
 
+        self.assertIn("a sync cannot run in this session", result.stdout)
         self.assertNotIn("retention", result.stdout)
         support.assert_crash_seen(self, result, "provision: retention failed (InjectedCrash)")
+
 
 class StrandedIntakeTest(StateHomeCase):
     def provision(self):
