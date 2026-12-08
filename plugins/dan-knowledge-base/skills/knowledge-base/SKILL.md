@@ -193,6 +193,17 @@ notes, advances the watermarks, commits, and leaves the push.
    confirmation prompt on every sync costs more than the mistakes it prevents.
    Pushing is what makes a mistake expensive to undo, so that stays a request.
 
+**A sync asked for some sources is that sync and no more.** It runs only their
+adapters and distills only their intake. Every other file in the queue stays
+where it is, a file an intake migration left included, since moving one to
+processed marks it distilled. It advances only their watermarks: another
+source's line still states truly what was last read, and the next sync covers
+the window from it. Its report names what it left. A note's type still decides
+how the notes its items reach are written, a snapshot included, because the
+distill step ties every rewrite to the new information; a note no item reaches
+is left alone. An every-sync obligation the repository's own register adds
+gives this skill no basis to decide, so the session asks.
+
 ## Notes name no individual whose case they record
 
 A note records what the organization knows, not about whom: aggregates, counts,
