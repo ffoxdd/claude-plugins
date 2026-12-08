@@ -285,14 +285,24 @@ intake never crosses the gate:
    what a digest must leave out, and state the size of batch it accepts.
 3. **A batch is one conversation, one meeting, or one group of pages** where it
    fits within the gate's limits; a larger one is split.
-4. **The session reads a digest only once the gate releases it.** A digest the
-   gate refuses is produced again by a fresh gate run from the raw files; the
-   session never edits a digest toward release.
-5. **Readers read digests only**, the session and any sub-agent alike. A reader
+4. **The session reads a digest only once the gate releases it.** A `revise`
+   line is the gate rewriting a digest that named someone or broke a size or
+   wording limit: not a failure, and nothing for the session to act on. A
+   digest the gate finally refuses is produced again by a fresh gate run from
+   the raw files; the session never edits a digest toward release.
+5. **`undistilled <path>: <kind>` beside `released <path>`** means the source is
+   of a kind the gate's configuration holds out whole. The session writes no
+   note from it, moves it to processed like any other, and reports the count by
+   kind in its report and the watermark note. A run over several sources does
+   not say which one the marker covers, so each is rerun on its own, and only
+   one whose own run returns the marker is treated this way. The several-source
+   run's own digest is then superseded: no note is written from it, and the
+   others' notes come from their own reruns.
+6. **Readers read digests only**, the session and any sub-agent alike. A reader
    that meets content about an individual in a digest stops reading it, carries
    nothing from it, and reports it, by filename, as an exposure. Nothing else
    depends on this tripwire; it exists to catch what the gate let through.
-6. **Once a digest is integrated into notes**, its raw files, the digest and the
+7. **Once a digest is integrated into notes**, its raw files, the digest and the
    run's export move to `<intake>/processed/`, where retention deletes them.
 
 `references/chat-sources.md` covers chat, the hardest instance.
