@@ -459,6 +459,32 @@ class StateRetentionTest(StateHomeCase):
         self.assertIn("layout.intake_name", result.stdout)
 
 
+class ProvisionCrashTest(StateHomeCase):
+    """The provisioner swallows a crash so a session always starts, which leaves a
+    crash looking exactly like having nothing to say unless it is named on stderr,
+    by type alone: a traceback could name an intake file."""
+
+    def run_crashing(self, target):
+        return support.run_crashing(support.script(PLUGIN, "provision.py"), target,
+                                    KNOWLEDGE_BASE_CONFIG_FILE=str(self.config),
+                                    XDG_STATE_HOME=str(self.state), HOME=str(self.base))
+
+    def test_a_crash_in_main_fails_open_and_is_named_by_type(self):
+        self.write(state_layout(retention_days=30))
+
+        result = self.run_crashing("configuration:load")
+
+        self.assertEqual(result.stdout, "")
+        support.assert_crash_seen(self, result, "provision: failed open (InjectedCrash)")
+
+    def test_a_crash_in_retention_costs_its_line_and_is_named_by_type(self):
+        self.write(state_layout(retention_days=30))
+
+        result = self.run_crashing("retention:enforce")
+
+        self.assertNotIn("retention", result.stdout)
+        support.assert_crash_seen(self, result, "provision: retention failed (InjectedCrash)")
+
 class StrandedIntakeTest(StateHomeCase):
     def provision(self):
         result = support.succeeded(self.run_script("provision.py", HOME=str(self.base)))

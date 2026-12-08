@@ -165,7 +165,8 @@ def retention_report(document, root):
     try:
         outcome = retention.enforce(document, root)
 
-    except Exception:  # noqa: BLE001 — a traceback could name an intake file
+    except Exception as error:  # noqa: BLE001 — a traceback could name an intake file
+        print(f"provision: retention failed ({type(error).__name__})", file=sys.stderr)
         return []
 
     if outcome is None or outcome.deleted == 0:
@@ -453,9 +454,10 @@ if __name__ == "__main__":
     try:
         main()
 
-    except Exception:
+    except Exception as error:  # noqa: BLE001 — a traceback could name an intake file
         # A provisioner that breaks a session start is worse than one that fails
-        # to provision. Never propagate.
-        pass
+        # to provision. Never propagate, but name the crash by its type alone, so
+        # it is never mistaken for having had nothing to say.
+        print(f"provision: failed open ({type(error).__name__})", file=sys.stderr)
 
     sys.exit(0)
