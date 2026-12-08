@@ -21,6 +21,13 @@ it, so nothing about hiding it costs a newcomer the ability to find it.
         Read this file instead of searching. For the test suite, and for a
         script run from outside the repository it operates on.
 
+    KNOWLEDGE_BASE_CEILING_DIRECTORY
+        A directory the search does not step up into, as git's
+        GIT_CEILING_DIRECTORIES: a directory below it is searched up to just
+        beneath it, and it and everything above it are not. Unset, the search
+        goes to the filesystem root. For the test suite, whose fixtures sit in the
+        system temporary directory, where anything may have left a register.
+
 **A register may require a session variable**, for a knowledge base that must
 sync only inside one kind of session — one whose launcher sets an environment
 variable the plugin knows nothing else about:
@@ -56,10 +63,18 @@ class ConfigurationError(Exception):
 
 
 def find(start=None):
-    """The nearest config file at or above `start`, or None if there is none."""
+    """The nearest config file at or above `start`, or None if there is none.
+
+    The walk never steps up into KNOWLEDGE_BASE_CEILING_DIRECTORY, when that is
+    set, nor anywhere above it; `start` itself is always looked in."""
     directory = Path(start or Path.cwd()).resolve()
+    ceiling = os.environ.get("KNOWLEDGE_BASE_CEILING_DIRECTORY")
+    ceiling = Path(ceiling).resolve() if ceiling else None
 
     for candidate in (directory, *directory.parents):
+        if candidate == ceiling and candidate != directory:
+            return None
+
         if (candidate / CONFIG_FILENAME).is_file():
             return candidate / CONFIG_FILENAME
 

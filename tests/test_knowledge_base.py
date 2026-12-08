@@ -56,8 +56,9 @@ def launched_path(launcher):
     return (launcher.parent / suffix.lstrip("/")).resolve()
 
 
-def in_module(function_call):
-    """Evaluates one expression against the plugin's scripts, in a subprocess.
+def in_module(function_call, environment=None):
+    """Evaluates one expression against the plugin's scripts, in a subprocess
+    started with `environment`, or with this process's own when it is None.
 
     The suite runs scripts as subprocesses because argv/stdin/env/exit status is
     the contract Claude Code uses. Config discovery is not part of that contract —
@@ -69,7 +70,8 @@ def in_module(function_call):
         f"import provision, configuration, pathlib; print({function_call})"
     )
     result = subprocess.run(
-        [sys.executable, "-c", program], capture_output=True, text=True, check=True
+        [sys.executable, "-c", program], capture_output=True, text=True, check=True,
+        env=environment,
     )
 
     return result.stdout.strip()
@@ -94,6 +96,41 @@ class RegisterDiscoveryTest(unittest.TestCase):
             root = in_module(f"configuration.load({str(directory)!r})[1]")
 
             self.assertEqual(Path(root), Path(directory).resolve())
+
+    def test_the_walk_does_not_step_up_into_its_ceiling(self):
+        """KNOWLEDGE_BASE_CEILING_DIRECTORY, which the suite sets to the temporary
+        directory: a register in the ceiling or above it is not found from beneath
+        it, one beneath it still is, the start is always looked in, and a ceiling
+        that is not above the start changes nothing. Unset, the walk goes on up."""
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory).resolve()
+            ceiling = base / "ceiling"
+            repository = ceiling / "repository"
+            nested = repository / "notes"
+            nested.mkdir(parents=True)
+            (base / "elsewhere").mkdir()
+            write_register(base, register())
+            write_register(ceiling, register())
+
+            def found(start, limit):
+                environment = support.environment()
+                environment.pop("KNOWLEDGE_BASE_CEILING_DIRECTORY", None)
+
+                if limit is not None:
+                    environment["KNOWLEDGE_BASE_CEILING_DIRECTORY"] = str(limit)
+
+                answer = in_module(f"configuration.find({str(start)!r})", environment)
+
+                return None if answer == "None" else Path(answer).parent
+
+            self.assertIsNone(found(nested, ceiling))
+            self.assertEqual(found(ceiling, ceiling), ceiling)
+            self.assertEqual(found(nested, base / "elsewhere"), ceiling)
+            self.assertEqual(found(nested, None), ceiling)
+
+            write_register(repository, register())
+
+            self.assertEqual(found(nested, ceiling), repository)
 
     def test_no_register_anywhere_is_reported_not_guessed(self):
         with tempfile.TemporaryDirectory() as directory:
