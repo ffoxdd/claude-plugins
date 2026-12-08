@@ -1,4 +1,13 @@
-#!/usr/bin/env python3
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.10"
+# dependencies = []
+# ///
+# Run with `uv run`, which picks the interpreter from the block above rather than
+# from PATH. 3.10 is the floor because it is the first Python to require OpenSSL
+# 1.1.1, and with it TLS 1.3 (PEP 644); it excludes macOS's /usr/bin/python3, a 3.9
+# on LibreSSL that some hosts refuse. The code itself stays importable by 3.9,
+# which the test suite may run it under.
 """Print the blocks of one Notion page edited since a watermark, with their
 ancestors for context and, on a page listed for them, the comments left since.
 
@@ -94,7 +103,7 @@ the same line.
 Output is stdout, and unlike the adapters it carries content: that is its
 purpose, and the refusal above is what makes it safe to run from a session.
 
-    python3 notion_page_changes.py <page id> <watermark> [--source notion]
+    uv run notion_page_changes.py <page id> <watermark> [--source notion]
 
 Exit status: 0 printed; 1 refused, before any content is printed; 3 printed,
 with gaps.

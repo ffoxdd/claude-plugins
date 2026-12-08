@@ -40,7 +40,7 @@ Windows), one folder per knowledge base, named by the register's
 never committed, so two knowledge bases never share one and every clone writes
 the same register. The register declares it
 with `"intake": "state"`. Nothing working inside a project reaches it by a
-relative path or a recursive search. `python3 <SKILL_DIR>/scripts/raw_directory.py`
+relative path or a recursive search. `uv run <SKILL_DIR>/scripts/raw_directory.py`
 prints it for the knowledge base around the working directory.
 
 A register without `"intake": "state"` keeps intake in the repository instead, at
@@ -279,6 +279,11 @@ by absolute path built from the directory this skill was loaded from — written
 below as `<SKILL_DIR>`. Never hardcode or remember that path: it carries a
 version that changes on every plugin update.
 
+**Run every script here with `uv run`, never a bare `python3`.** Each declares
+the Python it needs in its own inline metadata, and `uv run` honours that, while
+`python3` is whatever PATH holds: on macOS that is a 3.9 whose TLS library some
+hosts refuse, which an adapter can only report as a failed request.
+
 An adapter reads the register itself, from the working directory, so the only
 arguments are the watermark and where to write, a path under the intake
 directory. The chat, Notion and Fathom adapters also write raw text to the
@@ -301,7 +306,7 @@ uv run <SKILL_DIR>/scripts/email_sweep.py <watermark> <output>
 conversation with new messages, listed on stdout by id:
 
 ```
-python3 <SKILL_DIR>/scripts/chat_export.py <watermark> <output>
+uv run <SKILL_DIR>/scripts/chat_export.py <watermark> <output>
 ```
 
 **Fathom** — the meetings a Fathom API key can see, created since the
@@ -310,7 +315,7 @@ watermark: each one's summary and action items and, when the source sets
 meeting:
 
 ```
-python3 <SKILL_DIR>/scripts/fathom_export.py <watermark> <output>
+uv run <SKILL_DIR>/scripts/fathom_export.py <watermark> <output>
 ```
 
 The meeting files go to `<intake>/fathom/`, one per meeting.
@@ -343,7 +348,7 @@ in a terminal.
 `open_locations`, every changed page under neither list:
 
 ```
-python3 <SKILL_DIR>/scripts/notion_export.py <watermark> <output>
+uv run <SKILL_DIR>/scripts/notion_export.py <watermark> <output>
 ```
 
 It finds the changed pages by search, a few requests for the whole workspace.
@@ -380,7 +385,7 @@ a manifest of id, kind, edit time and title, then **what changed in each listed
 page**, read by the page-changes walk below and written into the same file:
 
 ```
-python3 <SKILL_DIR>/scripts/notion_sweep.py <watermark> <output>
+uv run <SKILL_DIR>/scripts/notion_sweep.py <watermark> <output>
 ```
 
 It reads every block of every changed page, because Notion moves no edit time on
@@ -464,7 +469,7 @@ Add `--source <name>` when the register calls a source something other than
 page by hand, such as a page someone points at outside a sync:
 
 ```
-python3 <SKILL_DIR>/scripts/notion_page_changes.py <page id> <watermark>
+uv run <SKILL_DIR>/scripts/notion_page_changes.py <page id> <watermark>
 ```
 
 It prints the blocks edited since the watermark, each unchanged ancestor as one
@@ -487,7 +492,7 @@ other route. Write the `PATCH /v1/blocks/{id}` body to a file and send it with
 the same credential the readers use:
 
 ```
-python3 <SKILL_DIR>/scripts/notion_update_block.py <block id> <body.json>
+uv run <SKILL_DIR>/scripts/notion_update_block.py <block id> <body.json>
 ```
 
 A table row's update replaces every cell, so list the table's children first and
