@@ -102,6 +102,12 @@ for variable in [name for name in os.environ if name.lower().endswith("_proxy")]
 os.environ["no_proxy"] = os.environ["NO_PROXY"] = "*"
 
 
+# Hang protection for every process a test starts and every wait on one. Nothing
+# here takes a hundredth of it, so reaching it means a run hung, and the
+# TimeoutExpired it raises is an error against the test, never a verdict.
+HANG_TIMEOUT_SECONDS = 600
+
+
 def plugin_names():
     return sorted(path.name for path in PLUGINS_DIRECTORY.iterdir() if path.is_dir())
 
@@ -178,6 +184,7 @@ def run_script(path, arguments=(), stdin="", cwd=None, **environment_overrides):
         text=True,
         cwd=cwd,
         env=environment(**environment_overrides),
+        timeout=HANG_TIMEOUT_SECONDS,
     )
 
 
@@ -219,6 +226,7 @@ def run_crashing(path, target, arguments=(), stdin="", cwd=None, **environment_o
         text=True,
         cwd=cwd,
         env=environment(**environment_overrides),
+        timeout=HANG_TIMEOUT_SECONDS,
     )
 
 

@@ -321,7 +321,8 @@ class StateAdapterTest(StateHomeCase):
                                   XDG_STATE_HOME=str(self.state))
 
     def test_raw_text_and_the_export_land_in_the_state_directory(self):
-        subprocess.run(["git", "init", "--quiet", str(self.root)], check=True)
+        subprocess.run(["git", "init", "--quiet", str(self.root)], check=True,
+                       timeout=support.HANG_TIMEOUT_SECONDS)
 
         result = self.export(self.intake / "export.md")
 
@@ -341,7 +342,8 @@ class StateAdapterTest(StateHomeCase):
                 self.assertEqual(stat.S_IMODE(folder.stat().st_mode), 0o700)
 
     def test_an_intake_home_in_another_work_tree_must_be_ignored_there(self):
-        subprocess.run(["git", "init", "--quiet", str(self.state)], check=True)
+        subprocess.run(["git", "init", "--quiet", str(self.state)], check=True,
+                       timeout=support.HANG_TIMEOUT_SECONDS)
 
         result = self.export(self.intake / "export.md")
 
@@ -1243,16 +1245,20 @@ class AutomaticMigrationTest(StateHomeCase):
 
     def test_an_intake_home_in_an_unignoring_work_tree_stops_it(self):
         self.state.mkdir(parents=True)
-        subprocess.run(["git", "init", "--quiet", str(self.state)], check=True)
+        subprocess.run(["git", "init", "--quiet", str(self.state)], check=True,
+                       timeout=support.HANG_TIMEOUT_SECONDS)
 
         self.assertStillInTheRepository(self.provision(), "not git-ignored")
 
     def commit_the_register(self):
-        subprocess.run(["git", "init", "--quiet", str(self.root)], check=True)
+        subprocess.run(["git", "init", "--quiet", str(self.root)], check=True,
+                       timeout=support.HANG_TIMEOUT_SECONDS)
         (self.root / ".gitignore").write_text("inbox/\n", encoding="utf-8")
-        subprocess.run(["git", "-C", str(self.root), "add", ".knowledge-base.json", ".gitignore"], check=True)
+        subprocess.run(["git", "-C", str(self.root), "add", ".knowledge-base.json", ".gitignore"], check=True,
+                       timeout=support.HANG_TIMEOUT_SECONDS)
         subprocess.run(["git", "-C", str(self.root), "-c", "user.name=t", "-c", "user.email=t@example.test",
-                        "commit", "--quiet", "-m", "register"], check=True)
+                        "commit", "--quiet", "-m", "register"], check=True,
+                        timeout=support.HANG_TIMEOUT_SECONDS)
 
     def test_an_uncommitted_edit_elsewhere_in_the_register_survives(self):
         self.commit_the_register()
@@ -1471,7 +1477,10 @@ class AutomaticMigrationTest(StateHomeCase):
         notes = []
 
         for session in sessions:
-            stdout, stderr = session.communicate(timeout=60)
+            self.addCleanup(session.kill)
+
+        for session in sessions:
+            stdout, stderr = session.communicate(timeout=support.HANG_TIMEOUT_SECONDS)
             self.assertEqual((session.returncode, stderr), (0, ""))
             notes.append(json.loads(stdout)["hookSpecificOutput"]["additionalContext"] if stdout.strip() else "")
 

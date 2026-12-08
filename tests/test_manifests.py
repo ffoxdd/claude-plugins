@@ -236,6 +236,7 @@ class VersionPropagationTest(unittest.TestCase):
             ("git", "-C", str(support.REPOSITORY_ROOT)) + arguments,
             capture_output=True,
             text=True,
+            timeout=support.HANG_TIMEOUT_SECONDS,
         )
 
     def last_commit_touching(self, *pathspecs):
