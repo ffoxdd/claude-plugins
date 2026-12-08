@@ -6,8 +6,9 @@
 # Run with `uv run`, which picks the interpreter from the block above rather than
 # from PATH. 3.10 is the floor because it is the first Python to require OpenSSL
 # 1.1.1, and with it TLS 1.3 (PEP 644); it excludes macOS's /usr/bin/python3, a 3.9
-# on LibreSSL that some hosts refuse. The code itself stays importable by 3.9,
-# which the test suite may run it under.
+# on LibreSSL that some hosts refuse. transport_security.py says what the floor
+# does not guarantee. The code itself stays importable by 3.9, which the test
+# suite may run it under.
 """Print the blocks of one Notion page edited since a watermark, with their
 ancestors for context and, on a page listed for them, the comments left since.
 
@@ -123,6 +124,7 @@ from notion_api import EXIT_GAPS, EXIT_REFUSED, ExportError, Gaps, Notion, creat
     edited_since, format_time, parse_time, read_watermark
 from notion_export import DEFAULT_MAX_BLOCK_NESTING, PAGE_BLOCK_TYPES, indent_lines, \
     page_title, plain_text, render_block
+from transport_security import InterpreterRefused
 
 CONTEXT_WIDTH = 120
 
@@ -518,7 +520,8 @@ def main(argv=None):
         since = read_watermark(arguments.watermark)
         notion = Notion.from_source(source, notion_credential.authorization(source))
 
-    except (configuration.ConfigurationError, notion_credential.CredentialError) as error:
+    except (configuration.ConfigurationError, notion_credential.CredentialError,
+            InterpreterRefused) as error:
         print(f"notion_page_changes: {error}", file=sys.stderr)
 
         return EXIT_REFUSED

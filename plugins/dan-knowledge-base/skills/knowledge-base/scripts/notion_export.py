@@ -6,8 +6,9 @@
 # Run with `uv run`, which picks the interpreter from the block above rather than
 # from PATH. 3.10 is the floor because it is the first Python to require OpenSSL
 # 1.1.1, and with it TLS 1.3 (PEP 644); it excludes macOS's /usr/bin/python3, a 3.9
-# on LibreSSL that some hosts refuse. The code itself stays importable by 3.9,
-# which the test suite may run it under.
+# on LibreSSL that some hosts refuse. transport_security.py says what the floor
+# does not guarantee. The code itself stays importable by 3.9, which the test
+# suite may run it under.
 """Export the Notion pages under record-dense locations that changed since a watermark.
 
 The `notion` adapter, and the **mechanical half only**, the way `chat_export.py`
@@ -118,6 +119,7 @@ import raw_directory
 from notion_ledger import Ledger, index_lag
 from notion_api import EXIT_GAPS, EXIT_REFUSED, ExportError, Gaps, Notion, edited_since, \
     format_time, read_watermark
+from transport_security import InterpreterRefused
 
 DEFAULT_MAX_DEPTH = 4
 # Progress logs nest bullets deeply; real ones exceed 8.
@@ -635,7 +637,8 @@ def main(argv=None):
         directory = None if arguments.count_only else raw_directory.checked(arguments.source)
         output = raw_directory.output_checked(arguments.output)
 
-    except (configuration.ConfigurationError, notion_credential.CredentialError) as error:
+    except (configuration.ConfigurationError, notion_credential.CredentialError,
+            InterpreterRefused) as error:
         print(f"notion_export: {error}", file=sys.stderr)
 
         return EXIT_REFUSED

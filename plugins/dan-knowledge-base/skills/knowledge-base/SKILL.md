@@ -282,7 +282,9 @@ version that changes on every plugin update.
 **Run every script here with `uv run`, never a bare `python3`.** Each declares
 the Python it needs in its own inline metadata, and `uv run` honours that, while
 `python3` is whatever PATH holds: on macOS that is a 3.9 whose TLS library some
-hosts refuse, which an adapter can only report as a failed request.
+hosts refuse, which an adapter can only report as a failed request. A networked
+adapter refuses such an interpreter by name before its first request; that
+refusal is fixed by running it under `uv`, not by retrying.
 
 An adapter reads the register itself, from the working directory, so the only
 arguments are the watermark and where to write, a path under the intake

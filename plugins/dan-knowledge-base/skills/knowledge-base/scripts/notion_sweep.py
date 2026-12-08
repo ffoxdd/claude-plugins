@@ -6,8 +6,9 @@
 # Run with `uv run`, which picks the interpreter from the block above rather than
 # from PATH. 3.10 is the floor because it is the first Python to require OpenSSL
 # 1.1.1, and with it TLS 1.3 (PEP 644); it excludes macOS's /usr/bin/python3, a 3.9
-# on LibreSSL that some hosts refuse. The code itself stays importable by 3.9,
-# which the test suite may run it under.
+# on LibreSSL that some hosts refuse. transport_security.py says what the floor
+# does not guarantee. The code itself stays importable by 3.9, which the test
+# suite may run it under.
 """List the Notion pages and databases edited since a watermark, outside the
 record-dense locations, and read what changed in each readable page.
 
@@ -147,6 +148,7 @@ from notion_api import EXIT_GAPS, EXIT_REFUSED, Gaps, Notion, edited_since, form
 from notion_export import page_title, plain_text
 from notion_ledger import Ledger, index_lag
 from notion_page_changes import Authors, ReadingRules, page_report
+from transport_security import InterpreterRefused
 
 
 def item_title(item):
@@ -366,7 +368,8 @@ def main(argv=None):
         notion = Notion.from_source(source, notion_credential.authorization(source))
         output = raw_directory.output_checked(arguments.output)
 
-    except (configuration.ConfigurationError, notion_credential.CredentialError) as error:
+    except (configuration.ConfigurationError, notion_credential.CredentialError,
+            InterpreterRefused) as error:
         print(f"notion_sweep: {error}", file=sys.stderr)
 
         return EXIT_REFUSED

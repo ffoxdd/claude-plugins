@@ -23,6 +23,7 @@ import urllib.request
 from datetime import datetime, timezone
 
 import configuration
+import transport_security
 
 DEFAULT_API_BASE = "https://api.notion.com/v1"
 PAGE_SIZE = 100
@@ -76,6 +77,7 @@ class Notion:
     """The few REST calls the scripts make, over the standard library."""
 
     def __init__(self, api_base, authorization, request_interval=DEFAULT_REQUEST_INTERVAL_SECONDS):
+        transport_security.require_tls_1_3(api_base)
         self.api_base = api_base.rstrip("/")
         self.authorization = authorization
         self.request_interval = request_interval
