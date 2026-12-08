@@ -35,7 +35,7 @@ sequences the work.
 
 4. **Verify intake is outside the repository.** The failure here is committing
    the material the whole pattern exists to keep out, so prove it: run
-   `uv run "${CLAUDE_PLUGIN_ROOT}/skills/knowledge-base/scripts/raw_directory.py"`
+   `python3 "${CLAUDE_PLUGIN_ROOT}/skills/knowledge-base/scripts/raw_directory.py"`
    from the repository and confirm the path it prints is not inside it. A
    register that keeps intake in the repository instead is proved with
    `git -C <repo> check-ignore -v inbox/probe.txt`, which must report the rule.

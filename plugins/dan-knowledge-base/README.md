@@ -70,24 +70,24 @@ The skill's `references/configuring-sources.md` covers the contract between them
 
 | Layer | Needs |
 |---|---|
-| Method, `/init`'s scaffold, the local intake directory | nothing |
-| Printing the intake directory's path (`raw_directory.py`) | `uv` |
+| Method, `/init`, the local intake directory | nothing |
 | A source Claude queries directly | that source's own MCP server or CLI |
 | `email` adapter | `uv`; a mail MCP server already signed in |
 | `chat` adapter | `uv`; bundled `slack-client`; `playwright`; a captured session |
 | `notion` and `notion-sweep` adapters, the page-changes and block-writing tools | `uv`; the Notion MCP server already configured |
 | `fathom` adapter | `uv`; a Fathom API key, in `FATHOM_API_KEY` or a key file |
 
-Every script the skill has a session run, and the bundled `slack-client` the
-`chat` adapter drives, is a `uv run` script that declares its Python, and any
+Every adapter and tool the skill has a session run against a source, and the
+bundled `slack-client` the `chat` adapter drives, is a `uv run` script that declares its Python, and any
 dependencies, in inline metadata (PEP 723), so the interpreter never depends on
 PATH. That matters: on macOS a bare `python3` is a 3.9 on LibreSSL, which cannot
 negotiate TLS 1.3, and a host refusing it looks to an adapter like a flaky
 network. The Notion and Fathom adapters also refuse such an interpreter by name
 before their first request. `uv` is the one prerequisite nothing here installs;
-`/dan-knowledge-base:setup` walks through it and the rest. The hooks stay on
-plain `python3`, since they run in every session on every machine, including
-ones with no adapters and no `uv`. Prerequisites are derived from the register:
+`/dan-knowledge-base:setup` walks through it and the rest. The hooks, and
+`raw_directory.py`, which prints where intake lives and reaches no host, stay on
+plain `python3`, since they run on every machine, including ones with no
+adapters and no `uv`. Prerequisites are derived from the register:
 a knowledge base that declares no adapters is told nothing, and a declared source
 that is not yet working is reported once per session and recorded as skipped in
 the watermark file, so the gap stays visible in `git log`.

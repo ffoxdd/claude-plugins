@@ -40,7 +40,7 @@ Windows), one folder per knowledge base, named by the register's
 never committed, so two knowledge bases never share one and every clone writes
 the same register. The register declares it
 with `"intake": "state"`. Nothing working inside a project reaches it by a
-relative path or a recursive search. `uv run <SKILL_DIR>/scripts/raw_directory.py`
+relative path or a recursive search. `python3 <SKILL_DIR>/scripts/raw_directory.py`
 prints it for the knowledge base around the working directory.
 
 A register without `"intake": "state"` keeps intake in the repository instead, at
@@ -279,7 +279,7 @@ by absolute path built from the directory this skill was loaded from — written
 below as `<SKILL_DIR>`. Never hardcode or remember that path: it carries a
 version that changes on every plugin update.
 
-**Run every script here with `uv run`, never a bare `python3`.** Each declares
+**Run every adapter and tool below with `uv run`, never a bare `python3`.** Each declares
 the Python it needs in its own inline metadata, and `uv run` honours that, while
 `python3` is whatever PATH holds: on macOS that is a 3.9 whose TLS library some
 hosts refuse, which an adapter can only report as a failed request. A networked

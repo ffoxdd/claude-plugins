@@ -130,7 +130,7 @@ the suite on macOS, Linux, and Windows for that reason; with auto-update on,
 `main` is the release channel, so a green suite is what stands between a push
 and everyone's next session.
 
-A script a skill has a session run on purpose, such as a knowledge-base
+A script a skill has a session run against a service, such as a knowledge-base
 adapter, runs under `uv run` instead, with the Python it needs (and any
 dependency) declared in its own inline metadata (PEP 723). Which `python3` PATH
 holds varies by machine, and macOS's is a 3.9 on a TLS library some hosts
