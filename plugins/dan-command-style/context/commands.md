@@ -37,3 +37,9 @@ A PreToolUse hook denies the `cd`-then-git form and names the replacement.
 - **Never silence a state-changing git command.** `-q` / `2>/dev/null` on
   `stash`, `checkout`, `reset`, `merge` hides the one line saying it did
   something other than intended. Quiet flags are for read-only commands.
+- **Nor pipe one.** `git push … | tail` exits with `tail`'s status, so a
+  rejected push reads as success to whatever runs next. Run it bare.
+- **Fetch before pushing to a shared branch, and push unforced**: no `--force`,
+  `--force-with-lease` or `+` refspec. The fetch shows what others added; a
+  branch that moves after it then rejects the push loudly rather than losing
+  their commits, and a lease taken after the fetch protects nothing.
