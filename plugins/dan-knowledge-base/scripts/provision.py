@@ -222,7 +222,8 @@ def inbox_holds_anything(root):
     """Whether the repository's `inbox/` holds an entry besides its `.gitkeep`:
     one listing, no walk."""
     try:
-        return any(entry.name != ".gitkeep" for entry in os.scandir(Path(root) / configuration.DEFAULT_INBOX))
+        with os.scandir(Path(root) / configuration.DEFAULT_INBOX) as entries:
+            return any(entry.name != ".gitkeep" for entry in entries)
 
     except OSError:
         return False
