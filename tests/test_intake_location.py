@@ -1134,9 +1134,7 @@ class AutomaticMigrationTest(StateHomeCase):
         (self.inbox / ".gitkeep").touch()
 
     def provision(self, **environment):
-        result = self.run_script("provision.py", HOME=str(self.base), **environment)
-        self.assertEqual(result.returncode, 0)
-        self.assertNotIn("Traceback", result.stderr)
+        result = support.succeeded(self.run_script("provision.py", HOME=str(self.base), **environment))
 
         return json.loads(result.stdout)["hookSpecificOutput"]["additionalContext"] \
             if result.stdout.strip() else ""
@@ -1275,10 +1273,9 @@ class AutomaticMigrationTest(StateHomeCase):
         clone.mkdir(parents=True)
         (clone / ".knowledge-base.json").write_bytes(first)
         other_machine = self.base / "other-machine-state"
-        result = support.run_script(support.script(PLUGIN, "provision.py"), cwd=clone, HOME=str(self.base),
-                                    XDG_STATE_HOME=str(other_machine))
+        support.succeeded(support.run_script(support.script(PLUGIN, "provision.py"), cwd=clone,
+                                             HOME=str(self.base), XDG_STATE_HOME=str(other_machine)))
 
-        self.assertEqual(result.returncode, 0)
         self.assertEqual((clone / ".knowledge-base.json").read_bytes(), migrated)
 
     def interrupted(self, where):
@@ -1471,7 +1468,7 @@ class AutomaticMigrationTest(StateHomeCase):
 
         for session in sessions:
             stdout, stderr = session.communicate(timeout=60)
-            self.assertEqual(session.returncode, 0, stderr)
+            self.assertEqual((session.returncode, stderr), (0, ""))
             notes.append(json.loads(stdout)["hookSpecificOutput"]["additionalContext"] if stdout.strip() else "")
 
         self.assertEqual(sum("intake moved out of the repository" in note for note in notes), 1, notes)
@@ -1507,3 +1504,7 @@ class AutomaticMigrationTest(StateHomeCase):
         self.assertIn("intake moved out of the repository", self.provision())
         self.assertEqual(sorted(self.moved()), sorted(self.files.values()))
         self.assertEqual([path for path in self.moved().values() if self.MARKER in path], [])
+
+
+if __name__ == "__main__":
+    unittest.main()

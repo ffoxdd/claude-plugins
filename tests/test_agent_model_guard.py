@@ -108,9 +108,8 @@ class ModelRuleTest(GuardCase):
         self.assertIn("CLAUDE_CODE_SUBAGENT_MODEL", self.reason(UNNAMED))
 
     def test_passes_on_input_it_cannot_read(self):
-        result = support.run_script(GUARD, stdin="not json")
+        result = support.succeeded(support.run_script(GUARD, stdin="not json"))
 
-        self.assertEqual(result.returncode, 0)
         self.assertEqual(result.stdout.strip(), "")
 
 

@@ -14,6 +14,8 @@ silently in production:
     a missing dependency rather than a wrong launcher.
 """
 
+import contextlib
+import io
 import json
 import os
 import re
@@ -685,10 +687,14 @@ class RetentionTest(unittest.TestCase):
         import provision
         import retention
 
-        with mock.patch.object(retention, "enforce", side_effect=RuntimeError("boom")):
+        said = io.StringIO()
+
+        with mock.patch.object(retention, "enforce", side_effect=RuntimeError("boom")), \
+                contextlib.redirect_stderr(said):
             notes = provision.retention_report({}, self.root)
 
         self.assertEqual(notes, [])
+        self.assertEqual(said.getvalue(), "provision: retention failed (RuntimeError)\n")
         result = support.succeeded(support.run_script(support.script(PLUGIN, "provision.py"),
                                                       KNOWLEDGE_BASE_CONFIG_FILE=str(self.config),
                                                       HOME=str(self.root)))

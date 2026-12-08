@@ -53,9 +53,8 @@ class DecisionTest(unittest.TestCase):
         self.assertIsNone(self.decision("git status && echo done"))
 
     def test_malformed_input_makes_no_decision(self):
-        result = support.run_script(GUARD, stdin="not json at all")
+        result = support.succeeded(support.run_script(GUARD, stdin="not json at all"))
 
-        self.assertEqual(result.returncode, 0)
         self.assertEqual(result.stdout.strip(), "")
 
 
