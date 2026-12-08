@@ -9,8 +9,11 @@ to confirm before moving on.
 
 1. **Read what is declared.** Run
    `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/provision.py"` and read its notes.
-   Each note becomes a step below. If it prints nothing, everything the
-   register declares is set up — say so and stop. If it reports no register at
+   Each note becomes a step below. If it prints nothing, everything it can
+   see is set up, which leaves what only this session can: when the register
+   declares the `chat` adapter, do steps 2 and 7; when a source declares
+   `requires.skills` or `requires.mcp`, do step 6; when neither holds, say
+   everything is set up and stop. If it reports no register at
    all, this is not a knowledge base: offer `/dan-knowledge-base:init`.
 
 2. **Resolution**, if the register declares the `chat` adapter. Run
@@ -92,7 +95,11 @@ to confirm before moving on.
    `uv`, only `python3`; the adapter that reads it runs under `uv`. Never print the key, read the key file, or echo the variable to
    check it: `provision.py` answers whether one is usable.
 
-6. **What the directly-queried sources need.** For every source whose entry
+6. **What the sources need that only the session can see.** For every source
+   whose entry carries `requires.skills`, check your own skill list for each
+   skill named: one that is absent means the plugin carrying it, usually the
+   organization's kit, is not installed here, and a sync skips that source
+   until it is. Name the skill and the notes the source feeds. For every source whose entry
    carries `requires.mcp`, check your own tool list for that server's tools —
    you are the only checker that can see them, which is why provisioning says
    nothing about these. A server that is present needs no comment. One that is
@@ -109,7 +116,8 @@ to confirm before moving on.
    A `Bash(slack-client *)` allow entry approves `history` as well; offer to
    remove it.
 
-8. **Re-run `provision.py`.** Silence is the confirmation. Then offer, without
+8. **Re-run `provision.py`.** Silence, with nothing left absent at step 6, is
+   the confirmation. Then offer, without
    running it unbidden, a first sync against a deliberately recent watermark so
    the initial run is small rather than a backfill of all history — started by
    asking "sync the knowledge base".

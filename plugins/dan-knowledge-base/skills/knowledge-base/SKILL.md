@@ -161,21 +161,34 @@ notes, advances the watermarks, commits, and leaves the push.
 
 1. **Read the repo's source register** (its `CLAUDE.md`) for which sources
    exist, how each is queried, and each watermark's format.
-2. **List the unprocessed queue** — in `<intake>/`, not in `<intake>/processed/`.
-3. **Read `notes/.sync-state`.** Anything older than roughly a day is worth
+2. **Load the skill of every knowledge-base kit the register's sources come
+   from, and run every check it names**, before the first adapter runs or any
+   intake is opened. A kit, the plugin carrying one organization's sources,
+   knows their traps, which this skill cannot; a check run any later guards
+   material already fetched or read. An entry names its kit's skill under
+   `requires.skills`; a skill named there and absent from this session is a
+   prerequisite missing, and so is a server named under `requires.mcp` whose
+   tools this session lacks: that source is skipped and the skip recorded, as
+   under "When an adapter cannot run". Where the missing thing is a kit, whose
+   checks guard what is read, that source's files already in the queue stay
+   there unopened, and so does every queue file whose name does not say its
+   source (one an intake migration renamed, say), since it may be that
+   source's; the report names them. A missing server stops only the fetching.
+3. **List the unprocessed queue** — in `<intake>/`, not in `<intake>/processed/`.
+4. **Read `notes/.sync-state`.** Anything older than roughly a day is worth
    syncing.
-4. **Record the wall clock now, per source, before querying it** (rule 1).
-5. **Sweep for what changed, cheaply** — `references/sweep-economics.md`. Then
+5. **Record the wall clock now, per source, before querying it** (rule 1).
+6. **Sweep for what changed, cheaply** — `references/sweep-economics.md`. Then
    fetch in full only the items the sweep says are substantive.
-6. **Distill each item into the right note(s)** — where a covered gate exists,
+7. **Distill each item into the right note(s)** — where a covered gate exists,
    each item is a released digest, never the raw file — per each note's type: insert a
    dated entry at the top of a log without reading the rest; rewrite a snapshot
    whole, deleting what the new information retires; add to or correct the
    relevant section of an accumulator.
-7. **Move each processed intake file to `<intake>/processed/`.**
-8. **Write the new watermarks**, with a per-source note — including the
+8. **Move each processed intake file to `<intake>/processed/`.**
+9. **Write the new watermarks**, with a per-source note — including the
    no-change and the skipped ones.
-9. **Commit without asking. Push only when asked.** A sync is routine and its
+10. **Commit without asking. Push only when asked.** A sync is routine and its
    whole output is a reviewable diff, so a wrong commit costs an amend, while a
    confirmation prompt on every sync costs more than the mistakes it prevents.
    Pushing is what makes a mistake expensive to undo, so that stays a request.
@@ -239,9 +252,10 @@ machine, for a register on the state layout, with an uncommitted
 `<configuration home>/<intake_name>.json` holding `{"session": {"required": false}}`
 (`$XDG_CONFIG_HOME/knowledge-base/`, else `~/.config/knowledge-base/`,
 `%APPDATA%\knowledge-base\` on Windows); session start then names that file, and
-the sync runs in that session by the gate procedure below, never opening a raw
-intake file. A waiver with no covered gate in the session permits nothing: stop
-and say that the sync needs the gate or the required session.
+the sync runs in that session by the sync procedure, its kit checks first, with
+raw intake crossing by the gate procedure below and no raw intake file opened.
+A waiver with no covered gate in the session permits nothing: stop and say that
+the sync needs the gate or the required session.
 
 **A covered gate exists where your organization's covered-endpoint plugin is
 installed**, and its own instructions say so in the session. Without one, the
