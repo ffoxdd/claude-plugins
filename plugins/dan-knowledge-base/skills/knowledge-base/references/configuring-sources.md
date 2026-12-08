@@ -83,17 +83,24 @@ the watermark advances over a window nobody read.
 ```json
 "task-board": {
   "adapter": null,
-  "requires": {"mcp": ["clickup"], "commands": ["clickup-cli"]}
+  "requires": {"mcp": ["clickup"], "commands": ["clickup-cli"], "skills": ["acme-sources"]}
 }
 ```
 
 - **`mcp`** — server names whose tools must be present in the session. Checked
-  by `/dan-knowledge-base:setup`, which runs where the tool list is visible.
+  by `/dan-knowledge-base:setup` and as the sync's second step, both of which
+  run where the tool list is visible.
 - **`commands`** — executables that must resolve on PATH. Checked at session
   start, because a subprocess can answer that one.
 
-Neither is checked by the sync itself, which would turn a missing prerequisite
-into a mid-run failure rather than something known before starting.
+- **`skills`** — skills that must be listed in the session, a kit's above all:
+  the register travels with the repository and plugins do not, so without the
+  name a clone on a machine lacking the kit cannot tell "no kit" from "kit
+  missing". Checked by `/dan-knowledge-base:setup` and as the sync's second
+  step, before any adapter runs; both see the skill list.
+
+None is checked once the sync is fetching, which would turn a missing
+prerequisite into a mid-run failure rather than something known before starting.
 
 Name only what the source genuinely cannot work without. A requirement that is
 merely nice to have produces a note on every session that has it, which is how
