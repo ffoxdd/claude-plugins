@@ -79,6 +79,18 @@ for variable in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIREC
                  "GIT_PREFIX", "GIT_CONFIG", "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT"):
     os.environ.pop(variable, None)
 
+# A knowledge base's register is found by walking up from a directory, and a case
+# builds its fixture in the temporary directory, above which another process, an
+# earlier run or the developer may have left a register. The walk stops at the
+# temporary directory as git's discovery does, so what a case finds is what it
+# built. The variables the scripts read are dropped here too, not only from the
+# environment a script is started with, so a test that calls the loader in-process
+# or starts a subprocess of its own sees none of the developer's either.
+os.environ["KNOWLEDGE_BASE_CEILING_DIRECTORY"] = os.path.realpath(tempfile.gettempdir())
+
+for variable in CONTROLLED_VARIABLES:
+    os.environ.pop(variable, None)
+
 # The adapters are tested against stub servers on 127.0.0.1, reached through
 # urllib, which sends every request through a proxy named in the environment and,
 # on macOS, through the system's proxy settings when the environment names none.
