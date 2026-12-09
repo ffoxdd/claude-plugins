@@ -133,6 +133,14 @@ which saves a message's attachment to a path of the caller's choosing, and any
 invocation chaining a second command. Your own `permissions.deny` overrides all
 of it.
 
+A batch too large for one session is read by several `reader` agents, which
+ship here with file tools and no shell. Each edits copies of its notes under
+`scratch/readers/` and reads its items where the intake is kept, and the
+plugin grants nothing for either: the sync asks you to confirm rules allowing
+Edit and Write under `scratch/readers/`, and Read on the intake and on this
+skill's own files, before it starts them. `scripts/fan_out.py` makes those copies, checks each reader and
+copies its notes back.
+
 ## The bundled Slack client, stated plainly
 
 The `chat` adapter runs on `slack-client`, shipped in this plugin and reached

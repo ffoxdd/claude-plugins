@@ -187,7 +187,9 @@ notes, advances the watermarks, commits, and leaves the push.
    each item is a released digest, never the raw file — per each note's type: insert a
    dated entry at the top of a log without reading the rest; rewrite a snapshot
    whole, deleting what the new information retires; add to or correct the
-   relevant section of an accumulator; never write a mirror.
+   relevant section of an accumulator; never write a mirror. A batch too large
+   for one session is read by several agents as
+   `references/distilling-at-scale.md` lays out.
 8. **Move each processed intake file to `<intake>/processed/`.**
 9. **Write the new watermarks**, with a per-source note — including the
    no-change and the skipped ones.
@@ -603,6 +605,7 @@ means it expired and needs a fresh sign-in.
 
 - `references/note-types.md` — accumulators, snapshots, logs, mirrors, queues
 - `references/sweep-economics.md` — why the sweep costs more than the writing
+- `references/distilling-at-scale.md` — one writer per note when several agents distill
 - `references/adding-a-source.md` — interrogating a new source before trusting it
 - `references/configuring-sources.md` — where per-repo configuration lives
 - `references/chat-sources.md` — chat, and the split that makes it safe
