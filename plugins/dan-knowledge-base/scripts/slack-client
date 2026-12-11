@@ -25,6 +25,25 @@
 # text to whoever runs them, so a session gets a prompt for those; the chat
 # adapter runs them as a subprocess and writes what they return under the
 # intake directory instead.
+#
+# Restricted mode. A program that starts this client on behalf of a constrained
+# agent sets SLACK_CLIENT_CONVERSATIONS, a comma-separated list of conversation
+# ids (C..., G..., D...; names are not accepted, since a name can be reassigned).
+# Set at all, even empty, it confines the client to those conversations:
+#
+#   * `history` and `replies` run only for a listed conversation. A name is
+#     resolved to its id first and judged by the id; anything else is refused
+#     before a message is fetched.
+#   * `channels`, `memberships` and `starred` print only listed entries.
+#   * Every other subcommand, `login` and `file` included, is refused, and so is
+#     one added later unless its entry below marks it otherwise.
+#   * A malformed value refuses every subcommand.
+#
+# A refusal is one line on stderr and exit status 3. The caller cannot enforce
+# this by matching command lines, which is why the client enforces it itself.
+# `slack-client --restricted-mode-supported` prints a fixed line and exits 0,
+# with no session and no network, so a caller can check that the client it is
+# about to start honours the variable. Unset, the client behaves as it always has.
 
 import argparse
 import json
@@ -33,12 +52,20 @@ import re
 import subprocess
 import sys
 import time
+from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
+from typing import Callable
 from urllib.parse import urlparse
 
 import requests
 
 MENTION_PATTERN = re.compile(r"<@([UW][A-Z0-9]+)>")
+
+CONVERSATIONS_VARIABLE = "SLACK_CLIENT_CONVERSATIONS"
+CONVERSATION_ID_PATTERN = re.compile(r"[CGD][A-Z0-9]+")
+REFUSED_EXIT_STATUS = 3
+RESTRICTED_MODE_SUPPORTED = f"slack-client honours {CONVERSATIONS_VARIABLE} (restricted mode)"
 
 SESSION_FILE = Path.home() / ".cache" / "slack-client" / "session.json"
 SIGNIN_URL = "https://slack.com/signin#/domain-signin"
@@ -302,7 +329,12 @@ def resolve_channel_id(channel):
     raise SystemExit(f"no channel found matching '{channel}'")
 
 
-def command_channels(arguments):
+# The listings yield `(conversation id, render_line)` rather than printing, so the
+# dispatch decides which entries are printed, and an entry it leaves out is never
+# rendered: its member names are not even looked up.
+
+
+def list_channels(arguments):
     types = arguments.types
     if types == "all":
         types = "public_channel,private_channel,mpim,im"
@@ -314,13 +346,17 @@ def command_channels(arguments):
             list_arguments["cursor"] = cursor
         response = call_api("conversations.list", **list_arguments)
         for entry in response["channels"]:
-            print(f"{entry['id']}\t{describe_conversation(entry, user_name_cache)}")
+            yield entry["id"], partial(channel_line, entry, user_name_cache)
         cursor = response.get("response_metadata", {}).get("next_cursor")
         if not cursor:
             break
 
 
-def command_memberships(arguments):
+def channel_line(entry, user_name_cache):
+    return f"{entry['id']}\t{describe_conversation(entry, user_name_cache)}"
+
+
+def list_memberships(arguments):
     """Every conversation the authed user is a member of, one per line as
     `id<TAB>lock<TAB>name<TAB>topic<TAB>kind<TAB>purpose`. The fields after the
     topic were added last, so a consumer reading only the first four still works.
@@ -341,17 +377,21 @@ def command_memberships(arguments):
             list_arguments["cursor"] = cursor
         response = call_api("users.conversations", **list_arguments)
         for entry in response["channels"]:
-            lock = "locked" if is_lock_listed_channel(entry) else "-"
-            name = describe_conversation(entry, user_name_cache)
-            topic = conversation_banner(entry, "topic")
-            purpose = conversation_banner(entry, "purpose")
-            print(f"{entry['id']}\t{lock}\t{name}\t{topic}\t{conversation_kind(entry)}\t{purpose}")
+            yield entry["id"], partial(membership_line, entry, user_name_cache)
         cursor = response.get("response_metadata", {}).get("next_cursor")
         if not cursor:
             break
 
 
-def command_starred(arguments):
+def membership_line(entry, user_name_cache):
+    lock = "locked" if is_lock_listed_channel(entry) else "-"
+    name = describe_conversation(entry, user_name_cache)
+    topic = conversation_banner(entry, "topic")
+    purpose = conversation_banner(entry, "purpose")
+    return f"{entry['id']}\t{lock}\t{name}\t{topic}\t{conversation_kind(entry)}\t{purpose}"
+
+
+def list_starred(arguments):
     user_name_cache = {}
     cursor = None
     while True:
@@ -364,17 +404,24 @@ def command_starred(arguments):
                 channel_id = item.get("channel")
                 if not channel_id:
                     continue
-                entry = call_api("conversations.info", channel=channel_id)["channel"]
-                lock = "locked" if is_lock_listed_channel(entry) else "-"
-                print(f"{channel_id}\t{lock}\t{describe_conversation(entry, user_name_cache)}")
+                yield channel_id, partial(starred_line, channel_id, user_name_cache)
         cursor = response.get("response_metadata", {}).get("next_cursor")
         if not cursor:
             break
 
 
+def starred_line(channel_id, user_name_cache):
+    entry = call_api("conversations.info", channel=channel_id)["channel"]
+    lock = "locked" if is_lock_listed_channel(entry) else "-"
+    return f"{channel_id}\t{lock}\t{describe_conversation(entry, user_name_cache)}"
+
+
+# `history` and `replies` read the conversation the dispatch has already resolved
+# and judged, as `arguments.channel_id`.
+
+
 def command_history(arguments):
-    channel_id = resolve_channel_id(arguments.channel)
-    history_arguments = {"channel": channel_id, "limit": arguments.limit}
+    history_arguments = {"channel": arguments.channel_id, "limit": arguments.limit}
     if arguments.oldest:
         history_arguments["oldest"] = arguments.oldest
     response = call_api("conversations.history", **history_arguments)
@@ -386,10 +433,9 @@ def command_history(arguments):
 
 
 def command_replies(arguments):
-    channel_id = resolve_channel_id(arguments.channel)
     response = call_api(
         "conversations.replies",
-        channel=channel_id,
+        channel=arguments.channel_id,
         ts=arguments.thread_ts,
         limit=arguments.limit,
     )
@@ -428,28 +474,17 @@ def command_file(arguments):
     }))
 
 
-def main():
-    parser = argparse.ArgumentParser(
-        prog="slack-client",
-        description="Read-only Slack access via a captured browser session. "
-        "Only use this when working in a PII-handling context.",
-    )
-    subparsers = parser.add_subparsers(dest="command", required=True)
-
-    login_parser = subparsers.add_parser(
-        "login", help="capture a session by logging in via a real browser"
-    )
-    login_parser.add_argument(
+def declare_login_arguments(parser):
+    parser.add_argument(
         "--workspace",
         default=None,
         help="the workspace to sign in to (acme or acme.slack.com); opens its own "
         "sign-in page and saves that workspace's session",
     )
 
-    channels_parser = subparsers.add_parser(
-        "channels", help="list conversations visible to your session"
-    )
-    channels_parser.add_argument(
+
+def declare_channels_arguments(parser):
+    parser.add_argument(
         "--types",
         default="public_channel,private_channel",
         help="comma-separated conversation types "
@@ -457,71 +492,207 @@ def main():
         "requesting mpim/im resolves member display names",
     )
 
-    subparsers.add_parser(
-        "starred", help="list your starred channels/conversations (id and name)"
-    )
 
-    subparsers.add_parser(
-        "memberships",
-        help="list every conversation you are a member of "
-        "(id, lock, name, topic, kind, purpose)",
-    )
-
-    history_parser = subparsers.add_parser(
-        "history", help="fetch recent messages from a channel"
-    )
-    history_parser.add_argument("channel", help="channel name (without #) or ID")
-    history_parser.add_argument("--limit", type=int, default=20)
-    history_parser.add_argument(
+def declare_history_arguments(parser):
+    parser.add_argument("channel", help="channel name (without #) or ID")
+    parser.add_argument("--limit", type=int, default=20)
+    parser.add_argument(
         "--oldest",
         default=None,
         help="only return messages at or after this Slack ts (for incremental pulls)",
     )
-    history_parser.add_argument(
+    declare_resolve_argument(parser)
+
+
+def declare_replies_arguments(parser):
+    parser.add_argument("channel", help="channel name (without #) or ID")
+    parser.add_argument("thread_ts", help="ts of the thread's parent message")
+    parser.add_argument("--limit", type=int, default=200)
+    declare_resolve_argument(parser)
+
+
+def declare_resolve_argument(parser):
+    parser.add_argument(
         "--resolve",
         action="store_true",
         help="resolve author + @mention user IDs to display names",
     )
 
-    replies_parser = subparsers.add_parser(
-        "replies", help="fetch the replies in a thread"
-    )
-    replies_parser.add_argument("channel", help="channel name (without #) or ID")
-    replies_parser.add_argument("thread_ts", help="ts of the thread's parent message")
-    replies_parser.add_argument("--limit", type=int, default=200)
-    replies_parser.add_argument(
-        "--resolve",
-        action="store_true",
-        help="resolve author + @mention user IDs to display names",
-    )
 
-    file_parser = subparsers.add_parser(
-        "file", help="save a message's file attachment to disk (bytes are never printed)"
-    )
-    file_parser.add_argument("url", help="the attachment's url_private, from a message's files[]")
-    file_parser.add_argument("output", help="path to write the file to")
+def declare_file_arguments(parser):
+    parser.add_argument("url", help="the attachment's url_private, from a message's files[]")
+    parser.add_argument("output", help="path to write the file to")
 
-    arguments = parser.parse_args()
+
+def declare_no_arguments(parser):
+    pass
+
+
+# What restricted mode lets a subcommand do.
+REFUSED = "refused"
+READS_ONE_CONVERSATION = "reads one conversation"
+LISTS_CONVERSATIONS = "lists conversations"
+
+
+@dataclass(frozen=True)
+class Command:
+    """A subcommand: what it runs, the arguments it declares, and what restricted
+    mode lets it do. The default is REFUSED, so a subcommand added later stays
+    out of restricted mode until its entry says otherwise.
+
+    READS_ONE_CONVERSATION commands take a `channel` argument, which the dispatch
+    resolves and judges before the command runs. LISTS_CONVERSATIONS commands
+    yield `(conversation id, render_line)` pairs for the dispatch to print."""
+
+    run: Callable
+    help: str
+    declare_arguments: Callable = declare_no_arguments
+    restricted_mode: str = REFUSED
+
+
+COMMANDS = {
+    "login": Command(
+        command_login,
+        "capture a session by logging in via a real browser",
+        declare_login_arguments,
+    ),
+    "channels": Command(
+        list_channels,
+        "list conversations visible to your session",
+        declare_channels_arguments,
+        restricted_mode=LISTS_CONVERSATIONS,
+    ),
+    "starred": Command(
+        list_starred,
+        "list your starred channels/conversations (id and name)",
+        restricted_mode=LISTS_CONVERSATIONS,
+    ),
+    "memberships": Command(
+        list_memberships,
+        "list every conversation you are a member of (id, lock, name, topic, kind, purpose)",
+        restricted_mode=LISTS_CONVERSATIONS,
+    ),
+    "history": Command(
+        command_history,
+        "fetch recent messages from a channel",
+        declare_history_arguments,
+        restricted_mode=READS_ONE_CONVERSATION,
+    ),
+    "replies": Command(
+        command_replies,
+        "fetch the replies in a thread",
+        declare_replies_arguments,
+        restricted_mode=READS_ONE_CONVERSATION,
+    ),
+    "file": Command(
+        command_file,
+        "save a message's file attachment to disk (bytes are never printed)",
+        declare_file_arguments,
+    ),
+}
+
+
+class ConversationScope:
+    """The conversations this run may reach: every one when SLACK_CLIENT_CONVERSATIONS
+    is unset, otherwise only the ids it lists."""
+
+    def __init__(self, conversation_ids=None):
+        self.conversation_ids = conversation_ids
+
+    @classmethod
+    def from_environment(cls):
+        value = os.environ.get(CONVERSATIONS_VARIABLE)
+        if value is None:
+            return cls()
+        conversation_ids = [piece for piece in value.split(",") if piece]
+        if not all(CONVERSATION_ID_PATTERN.fullmatch(piece) for piece in conversation_ids):
+            refuse(f"{CONVERSATIONS_VARIABLE} must be conversation ids separated by commas")
+        return cls(frozenset(conversation_ids))
+
+    @property
+    def restricted(self):
+        return self.conversation_ids is not None
+
+    def permits(self, conversation_id):
+        return not self.restricted or conversation_id in self.conversation_ids
+
+
+def refuse(reason):
+    print(f"slack-client: refused in restricted mode: {reason}", file=sys.stderr)
+    sys.exit(REFUSED_EXIT_STATUS)
+
+
+def dispatch(name, arguments, scope):
+    command = COMMANDS[name]
+    if scope.restricted and command.restricted_mode == REFUSED:
+        refuse(f"'{name}' is not available")
+    if command.restricted_mode == READS_ONE_CONVERSATION:
+        read_one_conversation(command, arguments, scope)
+    elif command.restricted_mode == LISTS_CONVERSATIONS:
+        print_permitted_entries(command, arguments, scope)
+    else:
+        command.run(arguments)
+
+
+def read_one_conversation(command, arguments, scope):
+    """Resolve the conversation the caller named and judge it by its id before
+    the command fetches a message. The refusal repeats only what was typed."""
+    arguments.channel_id = resolve_channel_id(arguments.channel)
+    if not scope.permits(arguments.channel_id):
+        refuse(f"conversation '{arguments.channel}' is not in {CONVERSATIONS_VARIABLE}")
+    command.run(arguments)
+
+
+def print_permitted_entries(command, arguments, scope):
+    for conversation_id, render_line in command.run(arguments):
+        if scope.permits(conversation_id):
+            print(render_line())
+
+
+class RestrictedModeProbe(argparse.Action):
+    """`--restricted-mode-supported`: answers before any subcommand is required,
+    so it needs neither a session nor the network."""
+
+    def __init__(self, option_strings, dest, **options):
+        super().__init__(option_strings, dest, nargs=0, default=argparse.SUPPRESS, **options)
+
+    def __call__(self, parser, namespace, values, option_string=None):
+        print(RESTRICTED_MODE_SUPPORTED)
+        parser.exit(0)
+
+
+def build_parser():
+    parser = argparse.ArgumentParser(
+        prog="slack-client",
+        description="Read-only Slack access via a captured browser session. "
+        "Only use this when working in a PII-handling context.",
+        epilog=f"Restricted mode: when {CONVERSATIONS_VARIABLE} is set (even empty) to "
+        "comma-separated conversation ids, history and replies run only for those "
+        "conversations, the listings print only those entries, and every other "
+        "subcommand is refused (exit status 3). It is for a program that starts this "
+        "client on a constrained agent's behalf.",
+    )
+    parser.add_argument(
+        "--restricted-mode-supported",
+        action=RestrictedModeProbe,
+        help=f"print a fixed line and exit 0 if this client honours {CONVERSATIONS_VARIABLE}",
+    )
+    subparsers = parser.add_subparsers(dest="command", required=True)
+    for name, command in COMMANDS.items():
+        command.declare_arguments(subparsers.add_parser(name, help=command.help))
+    return parser
+
+
+def main():
+    arguments = build_parser().parse_args()
+    scope = ConversationScope.from_environment()
 
     # Every file this creates, the session and a saved attachment alike, is its
     # owner's alone. Windows has no mode bits for a umask to clear.
     if os.name != "nt":
         os.umask(0o077)
 
-    if arguments.command == "login":
-        command_login(arguments)
-    elif arguments.command == "channels":
-        command_channels(arguments)
-    elif arguments.command == "starred":
-        command_starred(arguments)
-    elif arguments.command == "memberships":
-        command_memberships(arguments)
-    elif arguments.command == "history":
-        command_history(arguments)
-    elif arguments.command == "replies":
-        command_replies(arguments)
-    elif arguments.command == "file":
-        command_file(arguments)
+    dispatch(arguments.command, arguments, scope)
 
 
 if __name__ == "__main__":
