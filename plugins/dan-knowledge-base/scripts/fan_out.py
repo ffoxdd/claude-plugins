@@ -59,13 +59,14 @@ import os
 import re
 import shutil
 import stat
-import subprocess
 import sys
 from pathlib import Path, PurePosixPath
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import configuration
+from knowledge_base import (EXIT_REFUSED, Refused, git, knowledge_base_root, note_type,
+                            notes_directory, tracked_notes)
 
 READERS_DIRECTORY = ("scratch", "readers")
 
@@ -85,29 +86,16 @@ REFUSAL_KEYS = {"path", "operation"}
 # state file.
 READER_NAME = re.compile(r"[a-z0-9-]+")
 
-# Each is written once, after the readers, from what they return.
+# Each is written after the readers: a log or a snapshot once, from what they
+# return, and a mirror from its source document.
 UNOWNABLE_NOTE_TYPES = ("log", "snapshot", "mirror")
 
 # An account lists item paths; one larger than this is not an account.
 ACCOUNT_SIZE_LIMIT = 1 << 20
 
-DEFAULT_NOTES_DIRECTORY = "notes"
-
 EXIT_DONE = 0
 EXIT_RUN_AGAIN = 1
 EXIT_STOP = 2
-EXIT_REFUSED = 3
-
-
-class Refused(Exception):
-    """Why a command did nothing. Carries every reason found, so one run names
-    them all."""
-
-    status = EXIT_REFUSED
-
-    def __init__(self, *reasons):
-        super().__init__("; ".join(reasons))
-        self.reasons = reasons
 
 
 class Stopped(Refused):
@@ -126,46 +114,6 @@ class UsageParser(argparse.ArgumentParser):
 
 
 # The knowledge base and its checkout.
-
-def knowledge_base_root():
-    root = Path.cwd().resolve()
-
-    if (root / configuration.CONFIG_FILENAME).is_file():
-        return root
-
-    found = configuration.find(root)
-
-    if found is not None:
-        raise Refused(f"run from the knowledge base's root, {found.parent}, not a directory below it")
-
-    raise Refused(f"no {configuration.CONFIG_FILENAME} in {root}")
-
-
-def notes_directory(root):
-    """The register's notes directory, relative to the root."""
-    register = root / configuration.CONFIG_FILENAME
-
-    try:
-        document = json.loads(register.read_text(encoding="utf-8"))
-
-    except (OSError, ValueError) as error:
-        raise Refused(f"cannot read {configuration.CONFIG_FILENAME}: {error}")
-
-    layout = document.get("layout") if isinstance(document, dict) else None
-    problem = configuration.layout_problem(layout)
-
-    if problem:
-        raise Refused(f"{configuration.CONFIG_FILENAME} {problem}")
-
-    value = (layout or {}).get("notes") or DEFAULT_NOTES_DIRECTORY
-    resolved = configuration.path_within(root, value)
-
-    return PurePosixPath(resolved.relative_to(root).as_posix())
-
-
-def git(root, *arguments):
-    return subprocess.run(["git", *arguments], cwd=str(root), capture_output=True, text=True)
-
 
 def head(root):
     result = git(root, "rev-parse", "--verify", "HEAD")
@@ -305,24 +253,6 @@ def item_problem(item):
     return None
 
 
-def note_type(path):
-    """The `note-type` in a note's frontmatter, or None."""
-    text = path.read_text(encoding="utf-8", errors="replace").replace("\r\n", "\n")
-
-    if not text.startswith("---\n"):
-        return None
-
-    end = text.find("\n---", 3)
-
-    for line in text[4:end if end != -1 else len(text)].splitlines():
-        key, separator, value = line.partition(":")
-
-        if separator and key.strip() == "note-type":
-            return value.strip().strip("'\"")
-
-    return None
-
-
 def passes_through_link(root, note):
     location = root
 
@@ -333,13 +263,6 @@ def passes_through_link(root, note):
             return True
 
     return False
-
-
-def tracked_notes(root, notes):
-    """Every path git tracks under the notes directory, spelled as committed."""
-    listed = git(root, "ls-files", "-z", "--", str(notes))
-
-    return frozenset(filter(None, listed.stdout.split("\0")))
 
 
 def note_problem(root, notes, tracked, note):
