@@ -25,7 +25,8 @@ Run the script from the knowledge base's root; it refuses anywhere else.
 - **No reader owns a log, a snapshot or a mirror.** A log or a snapshot is
   written once, after the readers, from what they return: a log entry composed
   from fragments duplicates and contradicts itself, and a snapshot rewritten
-  twice keeps only the second. Nothing writes a mirror, as on any sync
+  twice keeps only the second. A mirror is replaced by the session after the
+  readers, from its source document and never from intake, as on any sync
   (`note-types.md`).
 - **No reader creates or deletes a note.** A path that did not exist when the
   sets were drawn is in nobody's set, and two readers meeting the same new

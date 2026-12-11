@@ -120,10 +120,10 @@ never replaced wholesale. Three other kinds declare themselves in the note's own
 frontmatter: `note-type: snapshot` (rewritten whole each sync, describing only
 what is true now), `note-type: log` (append-only, newest first, entries never
 revised) and `note-type: mirror` (a copy of the document its `mirror-of` key
-names, edited elsewhere: replaced whole when asked and otherwise never
-written, by a sync or by hand, except to remove what must never be in the
-repository). Check the frontmatter of the note in front of you;
-there is no central list to maintain. Full semantics, the snapshot/log pair, and
+names, edited elsewhere: replaced whole by a sync when that document has
+changed, or when asked, and otherwise never written, by a sync or by hand,
+except to remove what must never be in the repository). Check the frontmatter
+of the note in front of you; there is no central list to maintain. Full semantics, the snapshot/log pair, and
 the queue pattern for expensive output documents: `references/note-types.md`.
 
 ## Watermark discipline
@@ -190,10 +190,16 @@ notes, advances the watermarks, commits, and leaves the push.
    relevant section of an accumulator; never write a mirror. A batch too large
    for one session is read by several agents as
    `references/distilling-at-scale.md` lays out.
-8. **Move each processed intake file to `<intake>/processed/`.**
-9. **Write the new watermarks**, with a per-source note — including the
+8. **Refresh the mirrors from their source documents**, never from intake.
+   The plugin's `scripts/mirrors.py`, run in the knowledge base's root, lists
+   every mirror with its `mirror-of` and `mirrored`; the session replaces each
+   one whose source changed on or after its `mirrored` day, or that has no
+   `mirrored`, and its report names each mirror it left unchecked or
+   unreplaced, and why, as `references/note-types.md` lays out.
+9. **Move each processed intake file to `<intake>/processed/`.**
+10. **Write the new watermarks**, with a per-source note — including the
    no-change and the skipped ones.
-10. **Commit without asking. Push only when asked.** A sync is routine and its
+11. **Commit without asking. Push only when asked.** A sync is routine and its
    whole output is a reviewable diff, so a wrong commit costs an amend, while a
    confirmation prompt on every sync costs more than the mistakes it prevents.
    Pushing is what makes a mistake expensive to undo, so that stays a request.
@@ -203,7 +209,9 @@ adapters and distills only their intake. Every other file in the queue stays
 where it is, a file an intake migration left included, since moving one to
 processed marks it distilled. It advances only their watermarks: another
 source's line still states truly what was last read, and the next sync covers
-the window from it. Its report names what it left. A note's type still decides
+the window from it. It replaces only the mirrors whose source document
+belongs to one of those sources. Its report names what it left, the other
+mirrors included. A note's type still decides
 how the notes its items reach are written, a snapshot included, because the
 distill step ties every rewrite to the new information; a note no item reaches
 is left alone. An every-sync obligation the repository's own register adds

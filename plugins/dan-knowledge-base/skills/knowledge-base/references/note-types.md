@@ -69,10 +69,11 @@ copy never has to be traced back to its source by its title. `mirrored` is the
 day the copy was taken, so a reader weighing it against a newer note knows its
 age.
 
-**Nothing writes a mirror but a replacement of the whole copy, and only when
-asked for.** A sync never writes it, neither to add what it learned nor to
-refresh the copy, and a session asked to edit it by hand does not: the change
-belongs in the source document, and the session says so. The source is the one
+**Nothing writes a mirror but a replacement of the whole copy, which a sync
+makes when the source document has changed and a person may ask for at any
+time.** Nothing adds to the copy, neither a sync with what it learned nor a
+session asked to edit it by hand: the change belongs in the source document,
+and the session says so. The source is the one
 people read and change, so an edit made only to the copy is lost the next time
 the copy is replaced, and one the copy alone carries is a fork nobody else
 sees. One rule outranks this one: a mirror found holding anything that must
@@ -86,9 +87,27 @@ mirror were not there, so nothing waits on the mirror to be recorded. When that
 fact is one the source document should also carry, the sync's report says so;
 the person changes the document.
 
-Replacing the copy is no part of a sync, and it reads a source all the same.
+**A sync keeps every mirror current.** After distilling its intake, it lists
+the mirrors with the plugin's `scripts/mirrors.py`, run in the knowledge base's
+root: one line per mirror, its path, its `mirror-of` and its `mirrored`, with
+`-` for a key that is absent or, for `mirrored`, not a date. For each mirror the
+session asks the source when the document last changed, by the day. A document
+changed on or after the `mirrored` day is replaced whole, the same day counting
+as changed, and so is a mirror with no `mirrored`. One whose source reports no
+change since before that day is left alone, at the cost of no read of the
+document. A source that cannot say cheaply when a document last changed is not
+read to find out: that mirror is replaced only when the person asks, and the
+sync's report names it as unchecked. A mirror without `mirror-of` is not
+replaced; the report names it and asks for its source. A sync asked for some
+sources replaces only the mirrors whose source document belongs to one of them,
+and its report names the rest as left. In a fan-out no reader owns a mirror:
+the orchestrating session replaces it, after the readers, from the source
+document and never from intake.
+
+A replacement reads a source, whether a sync makes it or a person asks for it.
 The test is whether a sync in this session could read that document directly;
-where it could not, the replacement is refused and the session says why. So
+where it could not, the copy is not replaced and the session says why, in the
+sync's report when a sync was refreshing it. So
 whatever the sync procedure puts before and around a read of that source holds
 here unchanged: the source's kit is loaded and its checks run before the first
 call, a source whose kit is missing is not read, a source a covered gate
