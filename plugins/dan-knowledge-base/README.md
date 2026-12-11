@@ -155,6 +155,20 @@ session. Before adopting it:
 - **Its launcher names `uv run --script` rather than trusting the shebang**,
   because `#!/usr/bin/env -S` is not portable to Git Bash on Windows. A test pins
   it.
+- **It has a restricted mode, for a program that starts it on a constrained
+  agent's behalf.** That caller sets `SLACK_CLIENT_CONVERSATIONS` to a
+  comma-separated list of conversation ids (`C…`, `G…`, `D…`; names are not
+  accepted, since a name can be reassigned). Set at all, even empty, the client
+  runs `history` and `replies` only for a listed conversation, judging a name by
+  the id it resolves to and refusing anything else before a message is fetched;
+  prints only listed entries from `channels`, `memberships` and `starred`; and
+  refuses every other subcommand, `login` and `file` included, as well as any
+  added later that is not marked as allowed there. A malformed value refuses
+  everything. A refusal is one line on stderr and exit status 3.
+  `slack-client --restricted-mode-supported` prints a fixed line and exits 0
+  with no session and no network, so the caller can check that the client
+  honours the variable before relying on it. Unset, nothing changes, and the
+  `chat` adapter never sets it.
 
 The full reasoning, and the split that keeps per-person records out of the
 session, is in the skill's `references/chat-sources.md`.

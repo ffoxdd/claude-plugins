@@ -38,6 +38,7 @@ CONTROLLED_VARIABLES = (
     "CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS",
     "KNOWLEDGE_BASE_CONFIG_FILE",
     "FATHOM_API_KEY",
+    "SLACK_CLIENT_CONVERSATIONS",
     # Which warnings Python prints. A script's stderr must be empty for its run to
     # count as finished, so the filters are the interpreter's own on every machine.
     "PYTHONWARNINGS",
