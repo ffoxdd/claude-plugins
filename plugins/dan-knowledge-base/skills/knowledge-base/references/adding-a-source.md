@@ -102,6 +102,32 @@ a source exposes the property you would otherwise hardcode — which conversatio
 you belong to, which containers are private or archived — read it at sweep
 time. Hardcode only what the source will not tell you.
 
+## An item mode
+
+A source with a shipped adapter can also have an **item mode**: reading one
+item by id outside a sync, through `knowledge-base-item` (the skill's "Reading
+one item"). A source has one when `ITEM_MODES` in
+`scripts/knowledge_base_item.py` has a row for its entry's `adapter`, and a row
+is two functions built from that adapter's own:
+
+- **`list_items(name, source, window)`** returns each item in the window as an
+  id and a time, and how many the source's standing exclusions left out. Never a
+  title or anything else of the item: the listing runs in an ordinary session.
+  It writes nothing.
+- **`fetch_item(name, source, identifier, bounds)`** returns the item's raw
+  text in the sync's own rendering, differing only where one item read alone
+  must: a Notion page's location line names the source, since the page is not
+  placed, and a Fathom meeting whose summary is not ready says so where the sync
+  would not have written it at all. It refuses an item the register excludes by
+  contract before asking for any more of it; for Fathom that is before the
+  transcript, since finding the meeting means reading its listing first.
+  `bounds` is `--since` and `--until` as given, for a source that can find an
+  item only by listing a window.
+
+Neither touches a ledger, a watermark or the intake directory; the command
+writes the fetched text and checks where. A source whose adapter has no row is
+refused by name.
+
 ## Credentials
 
 A source's credential belongs in whatever store already owns it — the tool's

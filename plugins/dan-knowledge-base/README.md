@@ -113,6 +113,17 @@ Every adapter writes only under the intake directory, owner-only, and prints ids
 and counts, never a title or a name. `layout.retention_days`, when set, deletes
 processed intake older than that at session start.
 
+**One item outside a sync.** `knowledge-base-item`, also on PATH from this
+plugin's `bin/`, reads a single meeting or page of a `fathom`, `notion` or
+`notion-sweep` source. `knowledge-base-item list --source <name> --since <time>`
+prints each item's id and time and a count, and nothing else of it.
+`knowledge-base-item fetch --source <name> --item <id> --to <path>` writes one
+item's raw text, in the sync's rendering, to a new `.md` file directly inside the
+directory `KNOWLEDGE_BASE_ITEM_DIRECTORY` names, for a covered runner to digest;
+neither applies the register's session requirement, and neither moves a ledger
+or a watermark, so the next sync still distills the item. The skill's "Reading
+one item" has the rest.
+
 The `fathom` adapter is standard library only too, and holds the one credential
 this plugin asks for: a Fathom API key, read from `FATHOM_API_KEY` or from a key
 file that `scripts/fathom_credential.py` writes, readable by its owner alone,

@@ -37,6 +37,7 @@ CONTROLLED_VARIABLES = (
     "CLAUDE_CODE_SUBAGENT_MODEL",
     "CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS",
     "KNOWLEDGE_BASE_CONFIG_FILE",
+    "KNOWLEDGE_BASE_ITEM_DIRECTORY",
     "FATHOM_API_KEY",
     "SLACK_CLIENT_CONVERSATIONS",
     # Which warnings Python prints. A script's stderr must be empty for its run to

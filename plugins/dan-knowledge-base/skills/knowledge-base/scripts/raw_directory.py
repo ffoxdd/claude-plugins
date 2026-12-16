@@ -7,7 +7,10 @@ outside every repository, for a register whose layout declares
 `"intake": "state"`, and otherwise the register's `layout.inbox` (`inbox` when
 the layout omits it) against the knowledge base's root. A session with a covered
 gate cannot read a file there until the gate releases it, so a path outside it
-would be a way around the gate. Two kinds of file go there:
+would be a way around the gate. One item fetched by id outside a sync
+(`knowledge_base_item.py`) is the exception: it is written only into the
+directory a covered runner names, and checked there rather than here. Two kinds
+of file go to the intake directory:
 
   * **The export**, the one file an adapter's `output` argument names.
     `output_checked` refuses a path that does not resolve under the intake

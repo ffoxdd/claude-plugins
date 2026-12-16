@@ -36,7 +36,10 @@ variable the plugin knows nothing else about:
 
 `source` is the call every adapter makes before anything else, so it is where
 that requirement is enforced: when the variable is unset or empty, it raises
-before any request or write. Without the key, nothing changes. One person may
+before any request or write. Without the key, nothing changes. The item mode
+(`knowledge_base_item.py`) reads its source with `declared_source` instead,
+which skips the requirement: its listing prints ids and times only, and its
+fetch writes only where a covered runner points it. One person may
 waive it on their own machine, for a register on the state layout, with an
 uncommitted `<configuration home>/<intake_name>.json` holding
 `{"session": {"required": false}}`; anything else there waives nothing.
@@ -232,6 +235,18 @@ def source(name, start=None):
     if refusal:
         raise ConfigurationError(refusal)
 
+    return source_entry(document, name)
+
+
+def declared_source(name, start=None):
+    """One source's entry, as `source` finds it, without the register's session
+    requirement: for a caller that writes no raw intake, such as the item mode."""
+    document, _ = load(start)
+
+    return source_entry(document, name)
+
+
+def source_entry(document, name):
     found = document["sources"]
 
     if name not in found:

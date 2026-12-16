@@ -357,10 +357,11 @@ class Listing:
 
 def listed_locations(source):
     """The locations a sweep places against. Both lists live on one source: the
-    one `covered_by` names, or the sweep's own when it lists `covered_locations`."""
+    one `covered_by` names, or the sweep's own when it lists `covered_locations`.
+    The session requirement is the caller's to apply, on the source it was given."""
     if "covered_by" in source:
         name = source["covered_by"]
-        covered_source = configuration.source(name)
+        covered_source = configuration.declared_source(name)
 
         return Listing(read_locations(covered_source), open_locations(covered_source), name)
 

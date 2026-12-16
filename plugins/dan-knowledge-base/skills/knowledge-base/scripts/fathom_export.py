@@ -159,6 +159,10 @@ DEFAULT_REQUEST_INTERVAL_SECONDS = 2.1
 
 TRANSCRIPT_UNAVAILABLE = "Transcript unavailable."
 
+# A sync never writes a meeting whose summary is not ready; one item fetched by
+# id is written whatever its summary's state.
+SUMMARY_NOT_READY = "Summary not ready yet."
+
 
 # ---------------------------------------------------------------------------
 # The API
@@ -628,7 +632,7 @@ def meeting_text(meeting, transcript_section):
         "",
         "## Summary",
         "",
-        summary_text(meeting),
+        summary_text(meeting) or SUMMARY_NOT_READY,
         "",
         "## Action items",
         "",
