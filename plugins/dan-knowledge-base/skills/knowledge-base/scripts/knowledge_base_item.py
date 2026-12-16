@@ -34,11 +34,19 @@ text goes, and any caller can set the variable, so `fetch` is for a covered
 runner, which sets it to a directory of its own; where the organization's
 command guard is installed, it refuses `fetch` in an uncovered session.
 
-Neither mode applies the register's session requirement
-(`configuration.declared_source`): a listing is ids and times, and a fetch
-writes only where its covered caller points it. Every other refusal the
-adapter makes still applies: the interpreter's TLS, the credential, the
-register's own settings.
+**The source is read from one file** (`configuration.item_source_file`):
+KNOWLEDGE_BASE_CONFIG_FILE as given, when it is set, register or definitions
+file alike; else the one register at or above the working directory that
+declares the source, several being refused; else the machine's source
+definitions, `<configuration home>/sources.json` or the file
+KNOWLEDGE_BASE_SOURCES_FILE names, which hold the `sources` alone. So one item
+can be read from any project, inside a knowledge base or not. Only the file's
+`sources` are read: no layout, and no ledger.
+
+Neither mode applies a register's session requirement: a listing is ids and
+times, and a fetch writes only where its covered caller points it. Every other
+refusal the adapter makes still applies: the interpreter's TLS, the
+credential, the source's own settings.
 
 Each source's item mode is the pair of functions `ITEM_MODES` holds for its
 entry's `adapter`:
@@ -116,9 +124,20 @@ class Bounds(NamedTuple):
     until: Optional[str]
 
 
+class Declared(NamedTuple):
+    """The source as the file it was resolved from declares it: its name, its
+    entry, and every source in that file, for an entry that names another."""
+    name: str
+    entry: dict
+    sources: dict
+
+    def sibling(self, name):
+        return configuration.source_entry({"sources": self.sources}, name)
+
+
 class ItemMode(NamedTuple):
-    """A source's item mode: `list_items(name, source, window)` returns a Listing,
-    and `fetch_item(name, source, identifier, bounds)` the item's text."""
+    """A source's item mode: `list_items(declared, window)` returns a Listing,
+    and `fetch_item(declared, identifier, bounds)` the item's text."""
     list_items: Callable
     fetch_item: Callable
 
@@ -180,7 +199,8 @@ def within_lookback(source, window):
                           f"max_lookback_days of {limit:g}; narrow the window")
 
 
-def list_fathom(name, source, window):
+def list_fathom(declared, window):
+    source = declared.entry
     within_lookback(source, window)
     excluded_domains = fathom_export.excluded_domains(source)
     items = []
@@ -199,7 +219,8 @@ def list_fathom(name, source, window):
     return Listing(items, excluded)
 
 
-def fetch_fathom(name, source, identifier, bounds):
+def fetch_fathom(declared, identifier, bounds):
+    source = declared.entry
     window = read_window(bounds, default_days=DEFAULT_FATHOM_FETCH_DAYS)
     within_lookback(source, window)
     excluded_domains = fathom_export.excluded_domains(source)
@@ -252,9 +273,10 @@ def page_listing(listed, excluded, until):
                    len(pages_until(excluded, until)))
 
 
-def list_notion_covered(name, source, window):
+def list_notion_covered(declared, window):
     """The pages a covered source's sync exports: under a covered location, and
     under none when the source names open locations."""
+    source = declared.entry
     changes = notion_changes(source, notion_search.read_locations(source),
                              notion_search.open_locations(source), window)
     covered = [item for items in changes.under.values() for item in items]
@@ -262,18 +284,18 @@ def list_notion_covered(name, source, window):
     return page_listing(covered + changes.unlisted, changes.readable, window.until)
 
 
-def list_notion_sweep(name, source, window):
+def list_notion_sweep(declared, window):
     """The pages a sweep reads: those outside every covered location, or under an
     open one when the register names them."""
-    listing = notion_search.listed_locations(source)
-    changes = notion_changes(source, listing.covered, listing.open, window)
+    listing = notion_search.listed_locations(declared.entry, declared.sibling)
+    changes = notion_changes(declared.entry, listing.covered, listing.open, window)
     covered = [item for items in changes.under.values() for item in items]
 
     return page_listing(changes.readable, covered + changes.unlisted, window.until)
 
 
-def fetch_notion(name, source, identifier, bounds):
-    notion = notion_client(source)
+def fetch_notion(declared, identifier, bounds):
+    notion = notion_client(declared.entry)
 
     try:
         page = notion.page(identifier)
@@ -285,7 +307,7 @@ def fetch_notion(name, source, identifier, bounds):
         raise ItemRefused(f"fetching {identifier} failed: {error}") from None
 
     try:
-        return page_text(notion, name, page)
+        return page_text(notion, declared.name, page)
 
     except ExportError as error:
         raise ItemRefused(f"the page could not be rendered: {error}") from None
@@ -303,13 +325,17 @@ ITEM_MODES = {
 
 
 def item_mode(name):
-    source = configuration.declared_source(name)
-    mode = ITEM_MODES.get(source.get("adapter")) if isinstance(source, dict) else None
+    """The source, from the file `configuration.item_source_file` resolves, and
+    its item mode."""
+    document, _ = configuration.item_source_file(name)
+    declared = Declared(name, configuration.source_entry(document, name), document["sources"])
+    mode = ITEM_MODES.get(declared.entry.get("adapter")) \
+        if isinstance(declared.entry, dict) else None
 
     if mode is None:
         raise ItemRefused(f"the {name} source has no item mode")
 
-    return source, mode
+    return declared, mode
 
 
 def read_time(value, flag):
@@ -390,8 +416,8 @@ def write_new(path, text):
 
 def list_command(arguments):
     window = read_window(arguments)
-    source, mode = item_mode(arguments.source)
-    listing = mode.list_items(arguments.source, source, window)
+    declared, mode = item_mode(arguments.source)
+    listing = mode.list_items(declared, window)
 
     for identifier, moment in sorted(listing.items, key=lambda item: (item[1], item[0])):
         print(f"{identifier}\t{format_time(moment)}")
@@ -403,9 +429,8 @@ def list_command(arguments):
 def fetch_command(arguments):
     identifier = checked_item(arguments.item)
     path = destination(arguments.to)
-    source, mode = item_mode(arguments.source)
-    text = mode.fetch_item(arguments.source, source, identifier,
-                           Bounds(arguments.since, arguments.until))
+    declared, mode = item_mode(arguments.source)
+    text = mode.fetch_item(declared, identifier, Bounds(arguments.since, arguments.until))
 
     try:
         write_new(path, text)

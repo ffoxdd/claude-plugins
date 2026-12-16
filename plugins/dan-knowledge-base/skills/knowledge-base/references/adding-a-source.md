@@ -110,11 +110,11 @@ one item"). A source has one when `ITEM_MODES` in
 `scripts/knowledge_base_item.py` has a row for its entry's `adapter`, and a row
 is two functions built from that adapter's own:
 
-- **`list_items(name, source, window)`** returns each item in the window as an
+- **`list_items(declared, window)`** returns each item in the window as an
   id and a time, and how many the source's standing exclusions left out. Never a
   title or anything else of the item: the listing runs in an ordinary session.
   It writes nothing.
-- **`fetch_item(name, source, identifier, bounds)`** returns the item's raw
+- **`fetch_item(declared, identifier, bounds)`** returns the item's raw
   text in the sync's own rendering, differing only where one item read alone
   must: a Notion page's location line names the source, since the page is not
   placed, and a Fathom meeting whose summary is not ready says so where the sync
@@ -124,9 +124,12 @@ is two functions built from that adapter's own:
   `bounds` is `--since` and `--until` as given, for a source that can find an
   item only by listing a window.
 
-Neither touches a ledger, a watermark or the intake directory; the command
-writes the fetched text and checks where. A source whose adapter has no row is
-refused by name.
+`declared` is the source's name, its entry, and every source in the file it was
+read from, which may be a register or the machine's source definitions
+(`configuring-sources.md`), so neither function may read a `layout` or resolve
+a path against a knowledge base. Neither touches a ledger, a watermark or the
+intake directory; the command writes the fetched text and checks where. A
+source whose adapter has no row is refused by name.
 
 ## Credentials
 

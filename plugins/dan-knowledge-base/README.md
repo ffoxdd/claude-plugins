@@ -121,8 +121,11 @@ prints each item's id and time and a count, and nothing else of it.
 item's raw text, in the sync's rendering, to a new `.md` file directly inside the
 directory `KNOWLEDGE_BASE_ITEM_DIRECTORY` names, for a covered runner to digest;
 neither applies the register's session requirement, and neither moves a ledger
-or a watermark, so the next sync still distills the item. The skill's "Reading
-one item" has the rest.
+or a watermark, so the next sync still distills the item. It works from any
+project: with no knowledge base above the working directory declaring the
+source, it reads the machine's source definitions,
+`~/.config/knowledge-base/sources.json`, which a setup step writes. The skill's
+"Reading one item" has the rest.
 
 The `fathom` adapter is standard library only too, and holds the one credential
 this plugin asks for: a Fathom API key, read from `FATHOM_API_KEY` or from a key

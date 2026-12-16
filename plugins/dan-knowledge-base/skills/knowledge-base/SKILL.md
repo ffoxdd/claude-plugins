@@ -255,6 +255,15 @@ meeting is looked for among those created in the seven days up to `--until`
 requested, and one with an excluded invitee is refused before its transcript is
 asked for. A Notion page is rendered by id wherever it sits.
 
+**It works from any project.** The source is read from
+`KNOWLEDGE_BASE_CONFIG_FILE` when that is set; otherwise from the one register
+at or above the working directory that declares it (several are refused, by
+path); otherwise from the machine's source definitions, a file of `sources`
+alone that a setup step writes under the configuration home
+(`references/configuring-sources.md`). When none declares it, the command says
+so: `no knowledge base at or above <directory>, nor the machine's source
+definitions, declares the <name> source`.
+
 **An item read this way is not marked processed.** No ledger, watermark or
 intake file moves, so the next sync still exports it and distills it.
 

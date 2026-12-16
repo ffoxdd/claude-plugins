@@ -50,6 +50,7 @@ class ItemCase(unittest.TestCase):
         self.items.mkdir()
         self.state = Path(support.SANDBOX_STATE_HOME)
         self.state_before = snapshot(self.state)
+        self.working_directory = self.root
         self.stub = None
 
     def tearDown(self):
@@ -61,7 +62,8 @@ class ItemCase(unittest.TestCase):
     def run_item(self, *arguments, **environment):
         environment.setdefault("KNOWLEDGE_BASE_CONFIG_FILE", str(self.config))
 
-        return support.run_script(SCRIPT, arguments=arguments, cwd=self.root, **environment)
+        return support.run_script(SCRIPT, arguments=arguments, cwd=self.working_directory,
+                                  **environment)
 
     def fetch(self, *arguments, to=None, **environment):
         environment.setdefault("KNOWLEDGE_BASE_ITEM_DIRECTORY", str(self.items))
@@ -441,9 +443,9 @@ class NotionItemTest(ItemCase):
             **{"notion-covered": {"adapter": "notion", **connection, **listing}},
         ), **(document or {})})
 
-    def listing(self, source, *extra):
+    def listing(self, source, *extra, **environment):
         return self.run_item("list", "--source", source, "--since", StubNotionSearch.WATERMARK,
-                             *extra)
+                             *extra, **environment)
 
     def test_a_covered_source_lists_the_pages_under_its_locations(self):
         result = self.listing("notion-covered")
@@ -569,6 +571,23 @@ class NotionItemTest(ItemCase):
             "1 item(s) listed, 5 excluded"])
 
 
+    def test_a_sweep_in_a_definitions_file_finds_its_covered_source_there(self):
+        """No register is anywhere above, so `covered_by` can be resolved only in
+        the file the sweep itself came from."""
+        sources = json.loads(self.config.read_text())["sources"]
+        self.config.unlink()
+        definitions = self.root / "sources.json"
+        definitions.write_text(json.dumps({"sources": sources}), encoding="utf-8")
+        self.working_directory = self.root / "project"
+        self.working_directory.mkdir()
+
+        result = self.listing("notion", KNOWLEDGE_BASE_CONFIG_FILE=None,
+                              KNOWLEDGE_BASE_SOURCES_FILE=str(definitions))
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.splitlines()[-1], "3 item(s) listed, 3 excluded")
+
+
 class DispatchTest(ItemCase):
     def setUp(self):
         super().setUp()
@@ -598,6 +617,136 @@ class DispatchTest(ItemCase):
         one_line_refusal(self, self.run_item("list", "--source", "chat", "--since",
                                              "2026-09-20T00:00:00"),
                          "--since has no timezone")
+
+
+class SourceResolutionTest(FathomCase):
+    """Which file the source is read from, with KNOWLEDGE_BASE_CONFIG_FILE unset:
+    the one register at or above the working directory declaring it, else the
+    machine's source definitions. The case's root holds no register unless a
+    test writes one; the working directory is a project below it."""
+
+    def setUp(self):
+        super().setUp()
+        self.config.unlink()
+        self.working_directory = self.root / "project"
+        self.working_directory.mkdir()
+        self.definitions = self.root / "machine" / "sources.json"
+        self.definitions.parent.mkdir()
+
+    def fathom_entry(self, **changes):
+        entry = {"adapter": "fathom", "api_base": self.stub.api_base,
+                 "request_interval_seconds": 0, "retry_wait_seconds": 0,
+                 "credential": {"key_file": str(self.key_file)},
+                 "excluded_invitee_domains": ["forbidden.EXAMPLE"]}
+        entry.update(changes)
+
+        return {key: value for key, value in entry.items() if value is not None}
+
+    def write_definitions(self, **sources):
+        self.definitions.write_text(json.dumps({"_comment": "how to read each source",
+                                                "sources": sources}), encoding="utf-8")
+
+    def resolved(self, *arguments, **environment):
+        environment.setdefault("KNOWLEDGE_BASE_CONFIG_FILE", None)
+        environment.setdefault("KNOWLEDGE_BASE_SOURCES_FILE", str(self.definitions))
+
+        return self.run_item(*arguments, **environment)
+
+    def listing(self, **environment):
+        return self.resolved("list", "--source", "fathom", "--since", StubFathom.WATERMARK,
+                             **environment)
+
+    def test_a_definitions_file_serves_both_modes_outside_any_knowledge_base(self):
+        self.write_definitions(fathom=self.fathom_entry())
+
+        listed = self.listing()
+        self.assertEqual(listed.returncode, 0, listed.stderr)
+        self.assertEqual(listed.stdout.splitlines()[-1], "3 item(s) listed, 1 excluded")
+
+        fetched = self.resolved("fetch", "--source", "fathom", "--item", "101",
+                                "--since", StubFathom.WATERMARK, "--to",
+                                str(self.items / "item.md"),
+                                KNOWLEDGE_BASE_ITEM_DIRECTORY=str(self.items))
+        self.assertEqual(fetched.returncode, 0, fetched.stderr)
+        self.assertIn("SUMMARY-MARKER", (self.items / "item.md").read_text(encoding="utf-8"))
+
+    def test_the_definitions_file_is_found_under_the_configuration_home(self):
+        home = self.root / "configuration-home"
+        (home / "knowledge-base").mkdir(parents=True)
+        self.definitions = home / "knowledge-base" / "sources.json"
+        self.write_definitions(fathom=self.fathom_entry())
+
+        result = self.listing(KNOWLEDGE_BASE_SOURCES_FILE=None, XDG_CONFIG_HOME=str(home))
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_the_config_file_variable_may_name_a_definitions_file(self):
+        self.write_definitions(fathom=self.fathom_entry())
+
+        result = self.listing(KNOWLEDGE_BASE_CONFIG_FILE=str(self.definitions),
+                              KNOWLEDGE_BASE_SOURCES_FILE=None)
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_a_register_declaring_the_source_wins_over_the_definitions_file(self):
+        """The definitions' entry would be refused for its missing exclusions."""
+        self.write_definitions(fathom=self.fathom_entry(excluded_invitee_domains=None))
+        write_register(self.root, register(fathom=self.fathom_entry()))
+
+        result = self.listing()
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_a_register_not_declaring_the_source_leaves_it_to_the_definitions_file(self):
+        self.write_definitions(fathom=self.fathom_entry())
+        write_register(self.root, register(chat={"adapter": "chat"}))
+
+        result = self.listing()
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_two_registers_declaring_the_source_are_refused_by_name(self):
+        self.write_definitions(fathom=self.fathom_entry())
+        outer = write_register(self.root, register(fathom=self.fathom_entry()))
+        inner = write_register(self.working_directory, register(fathom=self.fathom_entry()))
+
+        result = self.listing()
+
+        one_line_refusal(self, result, f"several knowledge bases at or above "
+                                       f"{self.working_directory} declare the fathom source: "
+                                       f"{inner}, {outer}")
+        self.assertEqual(self.stub.queries, [])
+
+    def test_nothing_declaring_the_source_is_refused(self):
+        self.write_definitions(chat={"adapter": "chat"})
+
+        for environment in ({}, {"KNOWLEDGE_BASE_SOURCES_FILE": str(self.root / "absent.json")}):
+            with self.subTest(environment=environment):
+                one_line_refusal(
+                    self, self.listing(**environment),
+                    f"knowledge-base-item: no knowledge base at or above "
+                    f"{self.working_directory}, nor the machine's source definitions, declares "
+                    "the fathom source\n")
+
+    def test_a_sync_adapter_never_reads_the_definitions_file(self):
+        self.write_definitions(fathom=self.fathom_entry())
+        output = self.working_directory / "inbox" / "export.md"
+
+        alone = support.run_script(
+            support.plugin_root(PLUGIN) / ADAPTER_SCRIPTS / "fathom_export.py",
+            arguments=[StubFathom.WATERMARK, output], cwd=self.working_directory,
+            KNOWLEDGE_BASE_SOURCES_FILE=str(self.definitions))
+        self.assertEqual(alone.returncode, 1)
+        self.assertIn("No .knowledge-base.json at or above", alone.stderr)
+
+        write_register(self.root, register(chat={"adapter": "chat"}))
+        beside = support.run_script(
+            support.plugin_root(PLUGIN) / ADAPTER_SCRIPTS / "fathom_export.py",
+            arguments=[StubFathom.WATERMARK, output], cwd=self.working_directory,
+            KNOWLEDGE_BASE_SOURCES_FILE=str(self.definitions))
+        self.assertEqual(beside.returncode, 1)
+        self.assertIn("No source named 'fathom'", beside.stderr)
+        self.assertEqual(self.stub.queries, [])
 
 
 class ItemLauncherTest(unittest.TestCase):

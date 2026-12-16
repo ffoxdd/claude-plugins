@@ -28,6 +28,11 @@ it, so nothing about hiding it costs a newcomer the ability to find it.
         goes to the filesystem root. For the test suite, whose fixtures sit in the
         system temporary directory, where anything may have left a register.
 
+    KNOWLEDGE_BASE_SOURCES_FILE
+        The machine's source definitions, read in place of
+        `<configuration home>/sources.json`. Only the item mode reads them
+        (`item_source_file`); a sync reads its register alone.
+
 **A register may require a session variable**, for a knowledge base that must
 sync only inside one kind of session — one whose launcher sets an environment
 variable the plugin knows nothing else about:
@@ -37,9 +42,9 @@ variable the plugin knows nothing else about:
 `source` is the call every adapter makes before anything else, so it is where
 that requirement is enforced: when the variable is unset or empty, it raises
 before any request or write. Without the key, nothing changes. The item mode
-(`knowledge_base_item.py`) reads its source with `declared_source` instead,
-which skips the requirement: its listing prints ids and times only, and its
-fetch writes only where a covered runner points it. One person may
+(`knowledge_base_item.py`) reads its source through `item_source_file`
+instead, which skips the requirement: its listing prints ids and times only,
+and its fetch writes only where a covered runner points it. One person may
 waive it on their own machine, for a register on the state layout, with an
 uncommitted `<configuration home>/<intake_name>.json` holding
 `{"session": {"required": false}}`; anything else there waives nothing.
@@ -70,18 +75,22 @@ def find(start=None):
 
     The walk never steps up into KNOWLEDGE_BASE_CEILING_DIRECTORY, when that is
     set, nor anywhere above it; `start` itself is always looked in."""
+    return next(registers_at_or_above(start), None)
+
+
+def registers_at_or_above(start=None):
+    """Every config file at or above `start`, nearest first, within the ceiling
+    `find` observes."""
     directory = Path(start or Path.cwd()).resolve()
     ceiling = os.environ.get("KNOWLEDGE_BASE_CEILING_DIRECTORY")
     ceiling = Path(ceiling).resolve() if ceiling else None
 
     for candidate in (directory, *directory.parents):
         if candidate == ceiling and candidate != directory:
-            return None
+            return
 
         if (candidate / CONFIG_FILENAME).is_file():
-            return candidate / CONFIG_FILENAME
-
-    return None
+            yield candidate / CONFIG_FILENAME
 
 
 def load(start=None):
@@ -95,6 +104,11 @@ def load(start=None):
             "Run /dan-knowledge-base:init to scaffold one."
         )
 
+    return load_file(path)
+
+
+def load_file(path):
+    """`load` for a file already chosen: the parsed document and its directory."""
     try:
         text = Path(path).read_text(encoding="utf-8")
 
@@ -254,6 +268,66 @@ def source_entry(document, name):
         raise ConfigurationError(f"No source named {name!r} in the register (known: {known}).")
 
     return found[name]
+
+
+# The machine's source definitions: how to read each source, the same from any
+# project, with nothing a knowledge base keeps (no layout, watermark or intake).
+# A setup step writes it; only the item mode reads it.
+SOURCES_FILE_VARIABLE = "KNOWLEDGE_BASE_SOURCES_FILE"
+
+SOURCES_FILENAME = "sources.json"
+
+
+def definitions_path(environ=None, windows=None):
+    """`KNOWLEDGE_BASE_SOURCES_FILE`, or `<configuration home>/sources.json`."""
+    environ = os.environ if environ is None else environ
+    declared = environ.get(SOURCES_FILE_VARIABLE)
+
+    if declared:
+        return Path(declared)
+
+    return configuration_home(environ, windows) / SOURCES_FILENAME
+
+
+def item_source_file(name, start=None):
+    """The file the item mode reads the source `name` from, parsed, and its path:
+    KNOWLEDGE_BASE_CONFIG_FILE as given when set; else the one register at or
+    above `start` declaring the source; else the machine's source definitions,
+    when they declare it. Raises naming every register when several declare it,
+    and when nothing does."""
+    override = os.environ.get("KNOWLEDGE_BASE_CONFIG_FILE")
+
+    if override:
+        return load_file(override)[0], Path(override)
+
+    directory = Path(start or Path.cwd()).resolve()
+    declaring = []
+
+    for path in registers_at_or_above(directory):
+        document, _ = load_file(path)
+
+        if name in document["sources"]:
+            declaring.append((document, path))
+
+    if len(declaring) > 1:
+        raise ConfigurationError(
+            f"several knowledge bases at or above {directory} declare the {name} source: "
+            + ", ".join(str(path) for _, path in declaring))
+
+    if declaring:
+        return declaring[0]
+
+    definitions = definitions_path()
+
+    if definitions.is_file():
+        document, _ = load_file(definitions)
+
+        if name in document["sources"]:
+            return document, definitions
+
+    raise ConfigurationError(
+        f"no knowledge base at or above {directory}, nor the machine's source definitions, "
+        f"declares the {name} source")
 
 
 def path_within(root, value):
