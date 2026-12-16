@@ -24,9 +24,13 @@ Times are ISO-8601 with a timezone (`2026-12-01T00:00:00Z`).
 exclusions left some out. An id and a time only: no title, name or content. It
 writes nothing anywhere.
 
-**`fetch`** writes the item's raw text to `--to`, owner-only, in the sync's
-rendering with two differences: a Notion page's location line names the source,
-and a Fathom meeting whose summary is not ready says so. It prints
+**`fetch`** writes the whole item's raw text to `--to`, owner-only: a
+meeting's summary, action items and transcript (requested whatever the
+source's `transcripts` says, and a summary not ready yet said so), or a Notion
+page whole, its location line naming the source. It is one item read whole,
+which a sync's output for the same item may not be: a sync leaves out a
+meeting's transcript when the source asks, and a sweep writes only a page's
+changed blocks. It prints
 `fetched <id>: <n> lines`. `--to` must be a new `.md` file directly inside the
 existing directory KNOWLEDGE_BASE_ITEM_DIRECTORY names; anything else is
 refused before any request. That rule is the command's only guard on where raw
@@ -39,9 +43,11 @@ KNOWLEDGE_BASE_CONFIG_FILE as given, when it is set, register or definitions
 file alike; else the one register at or above the working directory that
 declares the source, several being refused; else the machine's source
 definitions, `<configuration home>/sources.json` or the file
-KNOWLEDGE_BASE_SOURCES_FILE names, which hold the `sources` alone. So one item
-can be read from any project, inside a knowledge base or not. Only the file's
-`sources` are read: no layout, and no ledger.
+KNOWLEDGE_BASE_SOURCES_FILE names. So one item can be read from any project,
+inside a knowledge base or not. Of every file it reads, the item mode reads the
+`sources` object and ignores every other key, validating nothing else; a file
+that is not a readable JSON object holding one is refused, by path
+(`configuration.declared_sources`). It uses no ledger.
 
 Neither mode applies a register's session requirement: a listing is ids and
 times, and a fetch writes only where its covered caller points it. Every other
@@ -186,17 +192,21 @@ def created_time(meeting):
     return created
 
 
-def within_lookback(source, window):
+def within_lookback(source, window, since_given=True):
     """Refuses a window starting further back than the source's
-    `max_lookback_days`, which the sync refuses too: listing it pages the whole
-    account at Fathom's heavy-request rate."""
+    `max_lookback_days`, compared as the sync compares it
+    (`fathom_export.days_past_lookback`, in whole days): listing it pages the
+    whole account at Fathom's heavy-request rate."""
     limit = fathom_export.hours_setting(source, "max_lookback_days",
                                         fathom_export.DEFAULT_MAX_LOOKBACK_DAYS)
-    age = datetime.now(timezone.utc) - window.since
+    days = fathom_export.days_past_lookback(window.since, limit)
 
-    if age.days > limit:
-        raise ItemRefused(f"--since is {age.days} days back, past the register's "
-                          f"max_lookback_days of {limit:g}; narrow the window")
+    if days is None:
+        return
+
+    start = "--since is" if since_given else "the default window reaches"
+    raise ItemRefused(f"{start} {days} days back, past the source's max_lookback_days of "
+                      f"{limit:g}; narrow the window")
 
 
 def list_fathom(declared, window):
@@ -222,7 +232,7 @@ def list_fathom(declared, window):
 def fetch_fathom(declared, identifier, bounds):
     source = declared.entry
     window = read_window(bounds, default_days=DEFAULT_FATHOM_FETCH_DAYS)
-    within_lookback(source, window)
+    within_lookback(source, window, since_given=bounds.since is not None)
     excluded_domains = fathom_export.excluded_domains(source)
     fathom = fathom_client(source)
     meeting = next((meeting for meeting, found, _ in meetings_in_window(fathom, window)
@@ -327,8 +337,8 @@ ITEM_MODES = {
 def item_mode(name):
     """The source, from the file `configuration.item_source_file` resolves, and
     its item mode."""
-    document, _ = configuration.item_source_file(name)
-    declared = Declared(name, configuration.source_entry(document, name), document["sources"])
+    sources, _ = configuration.item_source_file(name)
+    declared = Declared(name, configuration.source_entry({"sources": sources}, name), sources)
     mode = ITEM_MODES.get(declared.entry.get("adapter")) \
         if isinstance(declared.entry, dict) else None
 

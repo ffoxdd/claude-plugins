@@ -212,7 +212,8 @@ def session_waiver_path(document, environ=None, windows=None):
     state layout, which has no name to key one on."""
     layout = document.get("layout")
 
-    if not keeps_intake_in_state(layout) or intake_name_problem(layout.get("intake_name")):
+    if not keeps_intake_in_state(layout) or intake_name_problem(layout.get("intake_name")) \
+            or reserved_intake_name(layout["intake_name"]):
         return None
 
     return configuration_home(environ, windows) / f"{layout['intake_name']}.json"
@@ -290,24 +291,24 @@ def definitions_path(environ=None, windows=None):
 
 
 def item_source_file(name, start=None):
-    """The file the item mode reads the source `name` from, parsed, and its path:
+    """The `sources` the item mode reads the source `name` from, and their file:
     KNOWLEDGE_BASE_CONFIG_FILE as given when set; else the one register at or
     above `start` declaring the source; else the machine's source definitions,
     when they declare it. Raises naming every register when several declare it,
-    and when nothing does."""
+    and when nothing does. Every file is read by `declared_sources` alone."""
     override = os.environ.get("KNOWLEDGE_BASE_CONFIG_FILE")
 
     if override:
-        return load_file(override)[0], Path(override)
+        return declared_sources(override), Path(override)
 
     directory = Path(start or Path.cwd()).resolve()
     declaring = []
 
     for path in registers_at_or_above(directory):
-        document, _ = load_file(path)
+        sources = declared_sources(path)
 
-        if name in document["sources"]:
-            declaring.append((document, path))
+        if name in sources:
+            declaring.append((sources, path))
 
     if len(declaring) > 1:
         raise ConfigurationError(
@@ -320,14 +321,35 @@ def item_source_file(name, start=None):
     definitions = definitions_path()
 
     if definitions.is_file():
-        document, _ = load_file(definitions)
+        sources = declared_sources(definitions)
 
-        if name in document["sources"]:
-            return document, definitions
+        if name in sources:
+            return sources, definitions
 
     raise ConfigurationError(
         f"no knowledge base at or above {directory}, nor the machine's source definitions, "
         f"declares the {name} source")
+
+
+def declared_sources(path):
+    """The file's `sources` object, every other key ignored and nothing else
+    validated, as the item mode reads a register or a definitions file. Raises
+    naming the path when it is not a readable JSON object holding one."""
+    try:
+        document = json.loads(Path(path).read_text(encoding="utf-8"))
+
+    except OSError as error:
+        raise ConfigurationError(f"cannot read {path}: {error.strerror}") from None
+
+    except ValueError:
+        document = None
+
+    sources = document.get("sources") if isinstance(document, dict) else None
+
+    if not isinstance(sources, dict):
+        raise ConfigurationError(f'{path} is not a JSON object holding a "sources" object')
+
+    return sources
 
 
 def path_within(root, value):
@@ -463,12 +485,29 @@ def intake_name_problem(name):
     return None
 
 
+def chosen_intake_name_problem(name):
+    """`intake_name_problem`, for a name being chosen for a knowledge base rather
+    than one a register already holds: a reserved name is refused too."""
+    problem = intake_name_problem(name)
+
+    if problem is None and reserved_intake_name(name):
+        return ("is reserved: its session waiver would be the machine's source definitions, "
+                f"{SOURCES_FILENAME}")
+
+    return problem
+
+
+def reserved_intake_name(name):
+    """Whether `<configuration home>/<name>.json` would be the definitions file."""
+    return name.lower() == Path(SOURCES_FILENAME).stem.lower()
+
+
 def default_intake_name(root):
     """The intake name a scaffold gives a knowledge base: its directory's name,
     every character outside the allowed set made `-`."""
     name = re.sub(r"[^A-Za-z0-9._-]", "-", Path(root).name).strip(".")
 
-    return name if not intake_name_problem(name) else "knowledge-base"
+    return name if not chosen_intake_name_problem(name) else "knowledge-base"
 
 
 def keeps_intake_in_state(layout):

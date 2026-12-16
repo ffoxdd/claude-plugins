@@ -114,11 +114,13 @@ is two functions built from that adapter's own:
   id and a time, and how many the source's standing exclusions left out. Never a
   title or anything else of the item: the listing runs in an ordinary session.
   It writes nothing.
-- **`fetch_item(declared, identifier, bounds)`** returns the item's raw
-  text in the sync's own rendering, differing only where one item read alone
-  must: a Notion page's location line names the source, since the page is not
-  placed, and a Fathom meeting whose summary is not ready says so where the sync
-  would not have written it at all. It refuses an item the register excludes by
+- **`fetch_item(declared, identifier, bounds)`** returns the whole item's raw
+  text, built from the adapter's own rendering: for a meeting its summary
+  (saying so when it is not ready), action items and transcript, the transcript
+  requested whatever the source's `transcripts` says; for a Notion item the
+  whole page as the covered adapter renders one, its location line naming the
+  source, since the page is not placed. It is one item read whole, which a
+  sync's output for the same item may not be. It refuses an item the register excludes by
   contract before asking for any more of it; for Fathom that is before the
   transcript, since finding the meeting means reading its listing first.
   `bounds` is `--since` and `--until` as given, for a source that can find an

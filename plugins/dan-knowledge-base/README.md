@@ -118,7 +118,7 @@ plugin's `bin/`, reads a single meeting or page of a `fathom`, `notion` or
 `notion-sweep` source. `knowledge-base-item list --source <name> --since <time>`
 prints each item's id and time and a count, and nothing else of it.
 `knowledge-base-item fetch --source <name> --item <id> --to <path>` writes one
-item's raw text, in the sync's rendering, to a new `.md` file directly inside the
+item's whole raw text to a new `.md` file directly inside the
 directory `KNOWLEDGE_BASE_ITEM_DIRECTORY` names, for a covered runner to digest;
 neither applies the register's session requirement, and neither moves a ledger
 or a watermark, so the next sync still distills the item. It works from any

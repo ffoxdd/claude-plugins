@@ -243,8 +243,10 @@ knowledge-base-item fetch --source <name> --item <id> --to <path>
 ```
 
 into a directory of its own, and only a released digest leaves. `fetch` writes
-the item's raw text, in the sync's rendering, only to a new `.md` file directly
-inside the directory `KNOWLEDGE_BASE_ITEM_DIRECTORY` names. It skips the
+the whole item's raw text (a meeting's summary, action items and transcript; a
+Notion page whole) only to a new `.md` file directly inside the directory
+`KNOWLEDGE_BASE_ITEM_DIRECTORY` names. It is one item read whole, which a
+sync's output for the same item may not be. It skips the
 register's session requirement because its caller is the covered runner. Where
 the organization's command guard is installed, it refuses `fetch` in any other
 session; where it is not, the directory rule is the only guard, and any caller

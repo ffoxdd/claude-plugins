@@ -318,14 +318,23 @@ def transcripts_setting(source):
     return value
 
 
+def days_past_lookback(since, max_lookback_days):
+    """How many whole days `since` lies before now, when that count is more than
+    `max_lookback_days`, or None. Whole days: a part of a day is not counted, so
+    a limit of 0.5 lets a window start up to a day back."""
+    days = (datetime.now(timezone.utc) - since).days
+
+    return days if days > max_lookback_days else None
+
+
 def lookback_refusal(since, max_lookback_days, allowed):
     """Why a run from this watermark will not go ahead, or None when it will."""
-    age = datetime.now(timezone.utc) - since
+    days = days_past_lookback(since, max_lookback_days)
 
-    if allowed or age.days <= max_lookback_days:
+    if allowed or days is None:
         return None
 
-    return (f"the watermark is {age.days} days back, past the register's max_lookback_days of "
+    return (f"the watermark is {days} days back, past the register's max_lookback_days of "
             f"{max_lookback_days:g}. Advance it to a deliberate start and record the skipped gap "
             "in the sync notes, or pass --allow-backfill to export the whole window on purpose.")
 

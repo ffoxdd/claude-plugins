@@ -181,7 +181,8 @@ def state_steps(root, intake_name, layout):
             f"the register already names the intake folder {registered!r}; renaming it is done by hand")
 
     name = intake_name or registered or configuration.default_intake_name(root)
-    problem = configuration.intake_name_problem(name)
+    problem = configuration.intake_name_problem(name) if name == registered \
+        else configuration.chosen_intake_name_problem(name)
 
     if problem:
         raise configuration.ConfigurationError(f"the intake name {name!r} {problem}")

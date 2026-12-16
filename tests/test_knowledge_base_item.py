@@ -298,7 +298,7 @@ class FathomItemTest(FathomCase):
 
         for result in (self.run_item("list", "--source", "fathom", "--since", since),
                        self.fetch("--source", "fathom", "--item", "101", "--since", since)):
-            one_line_refusal(self, result, "past the register's max_lookback_days of 90")
+            one_line_refusal(self, result, "past the source's max_lookback_days of 90")
 
         self.assertEqual(self.stub.queries, [])
 
@@ -306,6 +306,31 @@ class FathomItemTest(FathomCase):
         self.start_stub(source={"max_lookback_days": 0.5})
 
         one_line_refusal(self, self.listing(), "max_lookback_days of 0.5")
+
+    def test_the_lookback_is_compared_in_whole_days_as_the_sync_compares_it(self):
+        """With a limit of 0.5, a window starting 18 hours back is under one
+        whole day and passes; one starting 30 hours back is one whole day and is
+        refused."""
+        self.start_stub(source={"max_lookback_days": 0.5})
+        now = datetime.now(timezone.utc)
+
+        passed = self.run_item("list", "--source", "fathom", "--since",
+                               fathom_time(now - timedelta(hours=18)))
+        self.assertEqual(passed.returncode, 0, passed.stderr)
+
+        refused = self.run_item("list", "--source", "fathom", "--since",
+                                fathom_time(now - timedelta(hours=30)))
+        one_line_refusal(self, refused, "--since is 1 days back, past the source's "
+                                        "max_lookback_days of 0.5; narrow the window")
+
+    def test_a_default_window_past_the_lookback_is_refused_without_naming_since(self):
+        self.start_stub(source={"max_lookback_days": 3})
+        result = self.fetch("--source", "fathom", "--item", "101")
+
+        one_line_refusal(self, result, "the default window reaches 7 days back, past the "
+                                       "source's max_lookback_days of 3")
+        self.assertNotIn("--since", result.stderr)
+        self.assertEqual(self.stub.queries, [])
 
 
 class DestinationTest(FathomCase):
@@ -588,6 +613,30 @@ class NotionItemTest(ItemCase):
         self.assertEqual(result.stdout.splitlines()[-1], "3 item(s) listed, 3 excluded")
 
 
+    def test_a_sweep_places_by_the_covered_source_in_its_own_file(self):
+        """A register above declares only `notion-covered`, with the team page
+        covered; the definitions file declares the sweep and a `notion-covered`
+        covering the hub. The sweep comes from the definitions file, so it places
+        by the hub."""
+        sources = json.loads(self.config.read_text())["sources"]
+        definitions = self.root / "sources.json"
+        definitions.write_text(json.dumps({"sources": sources}), encoding="utf-8")
+        write_register(self.root, register(**{"notion-covered": {
+            **sources["notion-covered"], "covered_locations": [{"name": "Team", "id": "team"}]}}))
+        self.working_directory = self.root / "project"
+        self.working_directory.mkdir()
+
+        result = self.listing("notion", KNOWLEDGE_BASE_CONFIG_FILE=None,
+                              KNOWLEDGE_BASE_SOURCES_FILE=str(definitions))
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.splitlines(), [
+            "same-minute\t2026-09-20T10:30:00Z",
+            "team-child\t2026-09-21T09:00:00Z",
+            "open-page\t2026-09-24T09:00:00Z",
+            "3 item(s) listed, 3 excluded"])
+
+
 class DispatchTest(ItemCase):
     def setUp(self):
         super().setUp()
@@ -727,6 +776,39 @@ class SourceResolutionTest(FathomCase):
                     f"knowledge-base-item: no knowledge base at or above "
                     f"{self.working_directory}, nor the machine's source definitions, declares "
                     "the fathom source\n")
+
+    def test_only_sources_are_read_from_a_register_on_the_way(self):
+        """A register that would fail a sync's validation, and does not declare
+        the source, is passed over for the definitions file."""
+        self.write_definitions(fathom=self.fathom_entry())
+        write_register(self.root, {"layout": {"intake": "state", "intake_name": "../escape"},
+                                   "session": None, "sources": {"chat": {"adapter": "chat"}}})
+
+        result = self.listing()
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_a_definitions_file_with_other_keys_is_read_for_its_sources(self):
+        self.definitions.write_text(json.dumps({
+            "layout": "not a layout", "session": {"required": False},
+            "sources": {"fathom": self.fathom_entry()}}), encoding="utf-8")
+
+        for environment in ({}, {"KNOWLEDGE_BASE_CONFIG_FILE": str(self.definitions)}):
+            with self.subTest(environment=environment):
+                self.assertEqual(self.listing(**environment).returncode, 0)
+
+    def test_a_register_on_the_way_that_cannot_be_read_refuses_by_path(self):
+        self.write_definitions(fathom=self.fathom_entry())
+        broken = self.root / ".knowledge-base.json"
+
+        for text in ("{not json", '{"sources": []}', "[]"):
+            with self.subTest(text=text):
+                broken.write_text(text, encoding="utf-8")
+
+                one_line_refusal(self, self.listing(),
+                                 f'{broken} is not a JSON object holding a "sources" object')
+
+        self.assertEqual(self.stub.queries, [])
 
     def test_a_sync_adapter_never_reads_the_definitions_file(self):
         self.write_definitions(fathom=self.fathom_entry())

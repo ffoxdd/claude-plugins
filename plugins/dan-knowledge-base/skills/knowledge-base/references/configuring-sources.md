@@ -43,8 +43,11 @@ on Windows), or the path `KNOWLEDGE_BASE_SOURCES_FILE` names.
 {"_comment": "written by a setup step", "sources": {"fathom": {"adapter": "fathom", "...": "..."}}}
 ```
 
-It holds `sources` alone, each entry in exactly a register's shape, and a
-setup step writes it, owner-only; a session never edits it by hand. Only
+Its `sources` hold each entry in exactly a register's shape; any other key is
+ignored. A setup step writes it, owner-only; a session never edits it by hand.
+The item mode reads only `sources` from any file, a register included, so a
+register's other settings neither help nor stop it; a file that is not a
+readable JSON object holding `sources` is refused, by path. Only
 `knowledge-base-item` reads it, and only when no register at or above the
 working directory declares the source; a sync reads its register alone. Its
 directory is the root a path in it would resolve against, but the item modes
