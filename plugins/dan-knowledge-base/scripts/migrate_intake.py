@@ -414,7 +414,8 @@ def repository_intake(layout, root):
 
 def chosen_name(intake_name, layout, root):
     name = intake_name or layout.get("intake_name") or configuration.default_intake_name(root)
-    problem = configuration.intake_name_problem(name)
+    problem = configuration.intake_name_problem(name) if name == layout.get("intake_name") \
+        else configuration.chosen_intake_name_problem(name)
 
     if problem:
         raise Refused(f"the intake name {name!r} {problem}; nothing was moved")

@@ -28,6 +28,11 @@ it, so nothing about hiding it costs a newcomer the ability to find it.
         goes to the filesystem root. For the test suite, whose fixtures sit in the
         system temporary directory, where anything may have left a register.
 
+    KNOWLEDGE_BASE_SOURCES_FILE
+        The machine's source definitions, read in place of
+        `<configuration home>/sources.json`. Only the item mode reads them
+        (`item_source_file`); a sync reads its register alone.
+
 **A register may require a session variable**, for a knowledge base that must
 sync only inside one kind of session — one whose launcher sets an environment
 variable the plugin knows nothing else about:
@@ -36,7 +41,10 @@ variable the plugin knows nothing else about:
 
 `source` is the call every adapter makes before anything else, so it is where
 that requirement is enforced: when the variable is unset or empty, it raises
-before any request or write. Without the key, nothing changes. One person may
+before any request or write. Without the key, nothing changes. The item mode
+(`knowledge_base_item.py`) reads its source through `item_source_file`
+instead, which skips the requirement: its listing prints ids and times only,
+and its fetch writes only where a covered runner points it. One person may
 waive it on their own machine, for a register on the state layout, with an
 uncommitted `<configuration home>/<intake_name>.json` holding
 `{"session": {"required": false}}`; anything else there waives nothing.
@@ -67,18 +75,22 @@ def find(start=None):
 
     The walk never steps up into KNOWLEDGE_BASE_CEILING_DIRECTORY, when that is
     set, nor anywhere above it; `start` itself is always looked in."""
+    return next(registers_at_or_above(start), None)
+
+
+def registers_at_or_above(start=None):
+    """Every config file at or above `start`, nearest first, within the ceiling
+    `find` observes."""
     directory = Path(start or Path.cwd()).resolve()
     ceiling = os.environ.get("KNOWLEDGE_BASE_CEILING_DIRECTORY")
     ceiling = Path(ceiling).resolve() if ceiling else None
 
     for candidate in (directory, *directory.parents):
         if candidate == ceiling and candidate != directory:
-            return None
+            return
 
         if (candidate / CONFIG_FILENAME).is_file():
-            return candidate / CONFIG_FILENAME
-
-    return None
+            yield candidate / CONFIG_FILENAME
 
 
 def load(start=None):
@@ -92,6 +104,11 @@ def load(start=None):
             "Run /dan-knowledge-base:init to scaffold one."
         )
 
+    return load_file(path)
+
+
+def load_file(path):
+    """`load` for a file already chosen: the parsed document and its directory."""
     try:
         text = Path(path).read_text(encoding="utf-8")
 
@@ -195,7 +212,8 @@ def session_waiver_path(document, environ=None, windows=None):
     state layout, which has no name to key one on."""
     layout = document.get("layout")
 
-    if not keeps_intake_in_state(layout) or intake_name_problem(layout.get("intake_name")):
+    if not keeps_intake_in_state(layout) or intake_name_problem(layout.get("intake_name")) \
+            or reserved_intake_name(layout["intake_name"]):
         return None
 
     return configuration_home(environ, windows) / f"{layout['intake_name']}.json"
@@ -232,6 +250,18 @@ def source(name, start=None):
     if refusal:
         raise ConfigurationError(refusal)
 
+    return source_entry(document, name)
+
+
+def declared_source(name, start=None):
+    """One source's entry, as `source` finds it, without the register's session
+    requirement: for a caller that writes no raw intake, such as the item mode."""
+    document, _ = load(start)
+
+    return source_entry(document, name)
+
+
+def source_entry(document, name):
     found = document["sources"]
 
     if name not in found:
@@ -239,6 +269,87 @@ def source(name, start=None):
         raise ConfigurationError(f"No source named {name!r} in the register (known: {known}).")
 
     return found[name]
+
+
+# The machine's source definitions: how to read each source, the same from any
+# project, with nothing a knowledge base keeps (no layout, watermark or intake).
+# A setup step writes it; only the item mode reads it.
+SOURCES_FILE_VARIABLE = "KNOWLEDGE_BASE_SOURCES_FILE"
+
+SOURCES_FILENAME = "sources.json"
+
+
+def definitions_path(environ=None, windows=None):
+    """`KNOWLEDGE_BASE_SOURCES_FILE`, or `<configuration home>/sources.json`."""
+    environ = os.environ if environ is None else environ
+    declared = environ.get(SOURCES_FILE_VARIABLE)
+
+    if declared:
+        return Path(declared)
+
+    return configuration_home(environ, windows) / SOURCES_FILENAME
+
+
+def item_source_file(name, start=None):
+    """The `sources` the item mode reads the source `name` from, and their file:
+    KNOWLEDGE_BASE_CONFIG_FILE as given when set; else the one register at or
+    above `start` declaring the source; else the machine's source definitions,
+    when they declare it. Raises naming every register when several declare it,
+    and when nothing does. Every file is read by `declared_sources` alone."""
+    override = os.environ.get("KNOWLEDGE_BASE_CONFIG_FILE")
+
+    if override:
+        return declared_sources(override), Path(override)
+
+    directory = Path(start or Path.cwd()).resolve()
+    declaring = []
+
+    for path in registers_at_or_above(directory):
+        sources = declared_sources(path)
+
+        if name in sources:
+            declaring.append((sources, path))
+
+    if len(declaring) > 1:
+        raise ConfigurationError(
+            f"several knowledge bases at or above {directory} declare the {name} source: "
+            + ", ".join(str(path) for _, path in declaring))
+
+    if declaring:
+        return declaring[0]
+
+    definitions = definitions_path()
+
+    if definitions.is_file():
+        sources = declared_sources(definitions)
+
+        if name in sources:
+            return sources, definitions
+
+    raise ConfigurationError(
+        f"no knowledge base at or above {directory}, nor the machine's source definitions, "
+        f"declares the {name} source")
+
+
+def declared_sources(path):
+    """The file's `sources` object, every other key ignored and nothing else
+    validated, as the item mode reads a register or a definitions file. Raises
+    naming the path when it is not a readable JSON object holding one."""
+    try:
+        document = json.loads(Path(path).read_text(encoding="utf-8"))
+
+    except OSError as error:
+        raise ConfigurationError(f"cannot read {path}: {error.strerror}") from None
+
+    except ValueError:
+        document = None
+
+    sources = document.get("sources") if isinstance(document, dict) else None
+
+    if not isinstance(sources, dict):
+        raise ConfigurationError(f'{path} is not a JSON object holding a "sources" object')
+
+    return sources
 
 
 def path_within(root, value):
@@ -374,12 +485,29 @@ def intake_name_problem(name):
     return None
 
 
+def chosen_intake_name_problem(name):
+    """`intake_name_problem`, for a name being chosen for a knowledge base rather
+    than one a register already holds: a reserved name is refused too."""
+    problem = intake_name_problem(name)
+
+    if problem is None and reserved_intake_name(name):
+        return ("is reserved: its session waiver would be the machine's source definitions, "
+                f"{SOURCES_FILENAME}")
+
+    return problem
+
+
+def reserved_intake_name(name):
+    """Whether `<configuration home>/<name>.json` would be the definitions file."""
+    return name.lower() == Path(SOURCES_FILENAME).stem.lower()
+
+
 def default_intake_name(root):
     """The intake name a scaffold gives a knowledge base: its directory's name,
     every character outside the allowed set made `-`."""
     name = re.sub(r"[^A-Za-z0-9._-]", "-", Path(root).name).strip(".")
 
-    return name if not intake_name_problem(name) else "knowledge-base"
+    return name if not chosen_intake_name_problem(name) else "knowledge-base"
 
 
 def keeps_intake_in_state(layout):

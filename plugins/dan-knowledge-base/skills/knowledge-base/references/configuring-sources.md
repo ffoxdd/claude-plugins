@@ -28,6 +28,34 @@ diffs beside the notes it governs, and whoever clones the repo gets a correct
 one without setting anything up. A plugin option would put one machine's answer
 in front of every repository.
 
+## The machine's source definitions
+
+How to read a source (its address, where its credential is, its contractual
+exclusions, its covered locations) is the same from any project on one
+machine; what a knowledge base does with it (watermark, ledger, layout, intake)
+is that knowledge base's. Reading one item (SKILL.md, "Reading one item") needs
+only the first, so it also has a file of its own outside every repository:
+`$XDG_CONFIG_HOME/knowledge-base/sources.json`, else
+`~/.config/knowledge-base/sources.json` (`%APPDATA%\knowledge-base\sources.json`
+on Windows), or the path `KNOWLEDGE_BASE_SOURCES_FILE` names.
+
+```json
+{"_comment": "written by a setup step", "sources": {"fathom": {"adapter": "fathom", "...": "..."}}}
+```
+
+Its `sources` hold each entry in exactly a register's shape; any other key is
+ignored. A setup step writes it, owner-only; a session never edits it by hand.
+The item mode reads only `sources` from any file, a register included, so a
+register's other settings neither help nor stop it; a file that is not a
+readable JSON object holding `sources` is refused, by path. Only
+`knowledge-base-item` reads it, and only when no register at or above the
+working directory declares the source; a sync reads its register alone. Its
+directory is the root a path in it would resolve against, but the item modes
+resolve none: a credential path (`credential.key_file`,
+`credential.claude_config`) is read as written, `~` expanded and anything
+relative taken from the working directory, so write those paths absolute or
+from `~`.
+
 ## The shape
 
 Each entry under `sources` is one source. Four fields belong on every one,

@@ -1,0 +1,10 @@
+#!/bin/sh
+# The item mode's entry point on PATH: `knowledge-base-item list` and
+# `knowledge-base-item fetch`, which read one item of a knowledge-base source
+# outside a sync (see the script's docstring).
+#
+# The interpreter is named here rather than left to the script's own
+# `#!/usr/bin/env -S uv run --script` shebang, for the reason `slack-client`
+# beside this file gives. `knowledge-base-item.cmd` is the same entry point for
+# cmd.exe and PowerShell; a change to how the script is invoked belongs in both.
+exec uv run --script "$(dirname "$0")/../skills/knowledge-base/scripts/knowledge_base_item.py" "$@"

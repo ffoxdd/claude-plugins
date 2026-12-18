@@ -102,6 +102,37 @@ a source exposes the property you would otherwise hardcode — which conversatio
 you belong to, which containers are private or archived — read it at sweep
 time. Hardcode only what the source will not tell you.
 
+## An item mode
+
+A source with a shipped adapter can also have an **item mode**: reading one
+item by id outside a sync, through `knowledge-base-item` (the skill's "Reading
+one item"). A source has one when `ITEM_MODES` in
+`scripts/knowledge_base_item.py` has a row for its entry's `adapter`, and a row
+is two functions built from that adapter's own:
+
+- **`list_items(declared, window)`** returns each item in the window as an
+  id and a time, and how many the source's standing exclusions left out. Never a
+  title or anything else of the item: the listing runs in an ordinary session.
+  It writes nothing.
+- **`fetch_item(declared, identifier, bounds)`** returns the whole item's raw
+  text, built from the adapter's own rendering: for a meeting its summary
+  (saying so when it is not ready), action items and transcript, the transcript
+  requested whatever the source's `transcripts` says; for a Notion item the
+  whole page as the covered adapter renders one, its location line naming the
+  source, since the page is not placed. It is one item read whole, which a
+  sync's output for the same item may not be. It refuses an item the register excludes by
+  contract before asking for any more of it; for Fathom that is before the
+  transcript, since finding the meeting means reading its listing first.
+  `bounds` is `--since` and `--until` as given, for a source that can find an
+  item only by listing a window.
+
+`declared` is the source's name, its entry, and every source in the file it was
+read from, which may be a register or the machine's source definitions
+(`configuring-sources.md`), so neither function may read a `layout` or resolve
+a path against a knowledge base. Neither touches a ledger, a watermark or the
+intake directory; the command writes the fetched text and checks where. A
+source whose adapter has no row is refused by name.
+
 ## Credentials
 
 A source's credential belongs in whatever store already owns it — the tool's

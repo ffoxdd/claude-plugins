@@ -319,6 +319,7 @@ class InterpreterTlsRefusalTest(unittest.TestCase):
             "notion_sweep.py": [WATERMARK, self.output],
             "notion_page_changes.py": ["some-page", WATERMARK],
             "notion_update_block.py": ["some-block", self.body],
+            "knowledge_base_item.py": ["list", "--source", "fathom", "--since", WATERMARK],
         }
 
     def run_adapter(self, name, arguments):

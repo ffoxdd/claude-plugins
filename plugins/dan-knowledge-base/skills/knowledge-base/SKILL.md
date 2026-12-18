@@ -95,7 +95,9 @@ publication decision.
 else.** An adapter refuses an output path outside it, or one git does not
 ignore, and creates what it writes readable by its owner alone. Where a covered
 gate is in force the session reads only the digests it releases (below), so
-never choose an output path outside intake to get around that.
+never choose an output path outside intake to get around that. One item fetched
+by id is the exception, written only where the covered runner points it (see
+"Reading one item").
 
 **`layout.retention_days`**, when the register sets it, deletes processed intake
 older than that many days at session start, and reports the count in one line.
@@ -217,6 +219,56 @@ distill step ties every rewrite to the new information; a note no item reaches
 is left alone. An every-sync obligation the repository's own register adds
 gives this skill no basis to decide, so the session asks.
 
+## Reading one item
+
+A question about one meeting or one page ("pull the transcript of the meeting I
+just had") is not a sync. `knowledge-base-item`, which this plugin puts on PATH,
+reads one item of a source whose adapter has an item mode: `fathom`, `notion`
+and `notion-sweep`. Any other source is refused by name.
+
+```
+knowledge-base-item list --source <name> --since <ISO-8601 UTC> [--until <ISO-8601 UTC>]
+```
+
+prints one line per item, `<id>\t<time>`, oldest first, then
+`<n> item(s) listed`, with `, <m> excluded` when the source's standing
+exclusions left some out: a meeting with an excluded invitee, or a page the
+other Notion source owns. It prints no title and writes nothing, and does not
+apply the register's session requirement, so the session runs it directly to
+find the id. The item itself goes through the covered runner's item door, whose
+own instructions give its form; it runs
+
+```
+knowledge-base-item fetch --source <name> --item <id> --to <path>
+```
+
+into a directory of its own, and only a released digest leaves. `fetch` writes
+the whole item's raw text (a meeting's summary, action items and transcript; a
+Notion page whole) only to a new `.md` file directly inside the directory
+`KNOWLEDGE_BASE_ITEM_DIRECTORY` names. It is one item read whole, which a
+sync's output for the same item may not be. It skips the
+register's session requirement because its caller is the covered runner. Where
+the organization's command guard is installed, it refuses `fetch` in any other
+session; where it is not, the directory rule is the only guard, and any caller
+can set that variable, so never run `fetch` from a session yourself. A Fathom
+meeting is looked for among those created in the seven days up to `--until`
+(now when it is not given) unless `--since` says otherwise, within the source's
+`max_lookback_days`, which `list` also keeps to; its transcript is always
+requested, and one with an excluded invitee is refused before its transcript is
+asked for. A Notion page is rendered by id wherever it sits.
+
+**It works from any project.** The source is read from
+`KNOWLEDGE_BASE_CONFIG_FILE` when that is set; otherwise from the one register
+at or above the working directory that declares it (several are refused, by
+path); otherwise from the machine's source definitions, a file of `sources`
+alone that a setup step writes under the configuration home
+(`references/configuring-sources.md`). When none declares it, the command says
+so: `no knowledge base at or above <directory>, nor the machine's source
+definitions, declares the <name> source`.
+
+**An item read this way is not marked processed.** No ledger, watermark or
+intake file moves, so the next sync still exports it and distills it.
+
 ## Notes name no individual whose case they record
 
 A note records what the organization knows, not about whom: aggregates, counts,
@@ -334,9 +386,10 @@ hosts refuse, which an adapter can only report as a failed request. A networked
 adapter refuses such an interpreter by name before its first request; that
 refusal is fixed by running it under `uv`, not by retrying.
 
-An adapter reads the register itself, from the working directory, so the only
-arguments are the watermark and where to write, a path under the intake
-directory. The chat, Notion and Fathom adapters also write raw text to the
+An adapter reads the register itself, from the working directory, so a sync
+gives it only the watermark and where to write, a path under the intake
+directory; one item outside a sync is `knowledge-base-item`'s (see "Reading one
+item"). The chat, Notion and Fathom adapters also write raw text to the
 source's folder there (see Layout); `--count-only` writes none, and says what
 that leaves undone.
 
@@ -598,7 +651,8 @@ read withholds the watermark and the ledger, like a Notion gap. A transcript tha
 could not be read, other than one not found, is a gap that takes the run back:
 the meeting files it wrote are removed, no export is written, and the next run
 re-covers the window. Fathom keeps the original, so a later question re-fetches
-one meeting by recording id rather than relying on a pile at rest.
+one meeting by recording id ("Reading one item") rather than relying on a pile
+at rest.
 
 ### When an adapter cannot run
 

@@ -134,6 +134,18 @@ class IntakeNameTest(unittest.TestCase):
                          "Sample-Notes--2026-")
         self.assertEqual(configuration.default_intake_name(Path("/x/...")), "knowledge-base")
 
+    def test_a_name_whose_waiver_would_be_the_source_definitions_is_reserved_when_chosen(self):
+        """`<configuration home>/sources.json` is the machine's source definitions,
+        so no new knowledge base may take a name that keys its waiver there. A
+        register already holding one still loads."""
+        for name in ("sources", "Sources", "SOURCES"):
+            with self.subTest(name=name):
+                self.assertIsNone(configuration.intake_name_problem(name))
+                self.assertIn("reserved", configuration.chosen_intake_name_problem(name))
+
+        self.assertIsNone(configuration.chosen_intake_name_problem("sources-kb"))
+        self.assertEqual(configuration.default_intake_name(Path("/x/Sources")), "knowledge-base")
+
 
 class ResolverTest(StateHomeCase):
     def resolve(self, layout):
@@ -630,6 +642,15 @@ class SessionWaiverTest(StateHomeCase):
         self.waiver.unlink()
         self.assertIsNone(self.refusal(**{SESSION_VARIABLE: "1"}))
 
+    def test_a_reserved_intake_name_is_never_waived_by_the_source_definitions(self):
+        definitions = self.configuration_home / "knowledge-base" / "sources.json"
+        definitions.parent.mkdir(parents=True, exist_ok=True)
+        definitions.write_text('{"session": {"required": false}, "sources": {}}', encoding="utf-8")
+        document = {**self.document, "layout": {**self.document["layout"], "intake_name": "sources"}}
+
+        self.assertIsNone(configuration.session_waiver_path(document, self.environ))
+        self.assertIn(SESSION_VARIABLE, self.refusal(document))
+
     def test_the_waiver_is_looked_for_under_xdg_config_home(self):
         self.assertEqual(configuration.session_waiver_path(self.document, self.environ),
                          self.waiver)
@@ -729,6 +750,13 @@ class StateScaffoldTest(StateHomeCase):
         self.assertEqual(layout["intake_name"], "repository-2")
         self.assertEqual((self.home / "repository-2" / ".intake-claim").read_text(encoding="utf-8").strip(),
                          str(self.root))
+
+    def test_a_reserved_intake_name_is_refused(self):
+        result = self.scaffold("--intake-name", "sources")
+
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("is reserved", result.stderr)
+        self.assertFalse((self.root / ".knowledge-base.json").exists())
 
     def test_an_unclaimed_folder_holding_files_is_refused(self):
         (self.home / "repository").mkdir(parents=True)
@@ -951,6 +979,15 @@ class MigrationTest(StateHomeCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertAllMovedOpaquely(self.home / "repository-2")
         self.assertEqual(sorted(path.name for path in self.target.iterdir()), [".intake-claim", "theirs.md"])
+
+    def test_a_reserved_intake_name_is_refused(self):
+        before = self.config.read_text(encoding="utf-8")
+        result = self.migrate("--intake-name", "Sources")
+
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("is reserved", result.stderr)
+        self.assertEqual(self.config.read_text(encoding="utf-8"), before)
+        self.assertTrue((self.inbox / "chat" / "C001.md").exists())
 
     def test_an_unclaimed_folder_holding_files_is_refused(self):
         self.target.mkdir(parents=True)
