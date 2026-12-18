@@ -101,8 +101,8 @@ class ModelRuleTest(GuardCase):
         so it carries the order itself rather than pointing at the primer."""
         reason = self.reason({"prompt": "x"})
 
-        self.assertLess(reason.index("top-tier"), reason.index("total tokens"))
-        self.assertLess(reason.index("total tokens"), reason.index("wall-clock"))
+        self.assertLess(reason.index("quality first"), reason.index("total cost"))
+        self.assertLess(reason.index("total cost"), reason.index("wall-clock"))
 
     def test_names_the_default_model_variable_in_the_reason(self):
         self.assertIn("CLAUDE_CODE_SUBAGENT_MODEL", self.reason(UNNAMED))

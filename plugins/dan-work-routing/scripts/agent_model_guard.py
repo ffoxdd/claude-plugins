@@ -4,8 +4,7 @@
 The routing primer's rule is advice while it lives only in context; this hook is
 what makes it hold inside skills and forks the plugin does not own, since hooks
 run in subagents too. A spawn that names no model takes whatever default the
-platform falls back to, and a default nobody chose is where top-tier spend
-leaks. So a spawn passes when any of these holds:
+platform falls back to, and a default nobody chose is where cost leaks. So a spawn passes when any of these holds:
 
 - the call sets `model`;
 - it is a fork, which runs on the session's model and ignores the field;
@@ -36,8 +35,9 @@ DEFAULT_MODEL_VARIABLE = "CLAUDE_CODE_SUBAGENT_MODEL"
 MODEL_REASON = (
     "Set `model` on this Agent call, or configure a default sub-agent model with "
     "the `CLAUDE_CODE_SUBAGENT_MODEL` environment variable. The routing order is "
-    "fixed: spend on the top-tier model is minimized first, total tokens second, "
-    "wall-clock time last, and a lower priority is never bought with a higher one. "
+    "fixed: quality first, total cost second, wall-clock time last. A more capable "
+    "model costs more for every token, so give each piece of work to the least "
+    "powerful model that does it properly. "
     "Never choose a model below what the task needs: checking another agent's work "
     "needs a model at least as capable as the one that produced it, so "
     "defect-finding and verification over top-tier work stay on the session's model "

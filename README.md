@@ -9,7 +9,7 @@ claude plugin marketplace add ffoxdd/claude-plugins
 
 | Plugin | What it does |
 | --- | --- |
-| [dan-work-routing](plugins/dan-work-routing/README.md) | Classifies work as safety- or cost-governed, orders the cost regime, and says when a sub-agent is worth spawning. Ships the generic agents, the fan-out workflows, and the secret-handling rules. Install: `/plugin install dan-work-routing@ffoxdd` |
+| [dan-work-routing](plugins/dan-work-routing/README.md) | Classifies work as safety- or cost-governed, says what to trade for what (quality, then total cost, then time), and refuses a spawn that names no model. Ships the generic agents, the fan-out workflows, and the secret-handling rules. Install: `/plugin install dan-work-routing@ffoxdd` |
 | [dan-code-style](plugins/dan-code-style/README.md) | Conventions for the code Claude writes and reviews. No enforcement. Install: `/plugin install dan-code-style@ffoxdd` |
 | [dan-commit-style](plugins/dan-commit-style/README.md) | Themed commits: each one a revert-coherent theme, green on its own, fewer and larger over many and pure. No enforcement. Install: `/plugin install dan-commit-style@ffoxdd` |
 | [dan-command-style](plugins/dan-command-style/README.md) | Allowlist-friendly Bash, enforced by one hook. Install: `/plugin install dan-command-style@ffoxdd` |

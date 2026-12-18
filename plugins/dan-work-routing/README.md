@@ -10,12 +10,13 @@ routing happens before the work rather than being remembered mid-task.
 
 ## What it carries
 
-- **The routing primer** — the cost ordering (top-tier spend, then total
-  tokens, then wall time), the tiers and the two cost dials (model and effort),
-  when to reuse a warm agent and when to start a fresh one, the sub-agent spawn
-  test, the fan-out rules, and how to review a large diff by classifying it
-  first. At session start it adds one line for each paired setting below that
-  is unset.
+- **The routing primer** — what to trade for what: quality first, then total
+  cost, then wall time; which tier usually takes which work; that time and
+  fatigue are never a reason to stop; and that a sub-agent hands its waits to
+  its parent. When to delegate, how to brief and reuse an agent, and how wide
+  a fan-out may go are Claude Code's own instructions, which the primer
+  defers to. At session start it adds one line for each paired setting below
+  that is unset.
 - **The model guard** — one stateless hook on every Agent call, so a spawn
   says which model it runs on even inside skills and forks this plugin does not
   own. It refuses a call that names no `model` unless
@@ -56,10 +57,9 @@ to reuse a warm agent. So the plugin states its priorities, enforces the one
 rule the platform leaves open, and reads no undocumented format, such as a
 session's transcripts.
 
-Nothing hard-stops a deliberate top-tier fan-out — several top-tier agents, or
-a fork that fans out to finder angles on the session's model. Forks pass the
-guard and run on the session's model. The statement of priorities in the
-primer is the defence there.
+Forks pass the guard and run on the session's model, so nothing hard-stops a
+fork that fans out at that tier. The statement of priorities in the primer is
+the defence there.
 
 ## Settings to pair with it
 
@@ -77,7 +77,7 @@ author's preference:
 ```
 
 - `CLAUDE_CODE_SUBAGENT_MODEL` — the model a spawn that names none runs on;
-  `opus` makes that the strong tier, never the session's top tier. Setting it
+  `opus` keeps it off the session's own model. Setting it
   to `inherit` is the same as leaving it unset.
 - `CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS` — how many sub-agents may run at once
   before the Agent tool refuses another; `8` keeps a fan-out narrow.
