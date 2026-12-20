@@ -8,10 +8,9 @@ export const meta = {
   ],
 }
 
-// The primer's spawn test, encoded: each reader loads only its own slice, so
-// this session never sees the files — it pays for conclusions, not contents.
-// Slices must be disjoint; overlapping slices re-read the same files N times,
-// which is the case the primer routes to serial instead.
+// Each reader loads only its own slice, so this session never sees the files:
+// it pays for conclusions, not contents. Slices must be disjoint; overlapping
+// slices re-read the same files N times, and that reading belongs in one agent.
 const { question, slices } = args
 
 const FINDINGS = {
