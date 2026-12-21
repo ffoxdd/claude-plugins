@@ -37,14 +37,14 @@ to confirm before moving on.
 4. **The chat adapter's one-off setup**, if the register declares it, in this
    order — each step's failure looks like the previous step's success:
 
-   - `slack-client login` — opens the installed Google Chrome (where Chrome is
-     missing, it downloads the Chromium its own Playwright drives instead, a few
-     minutes, once; Slack's bot check may then refuse the sign-in with a captcha
-     that never completes, so installing Chrome is the fix), and waits for the
-     user to sign in, in whatever tab or popup sign-in leads to, capturing the
-     session to `~/.cache/slack-client/session.json`. The browser keeps its
-     profile in `~/.cache/slack-client/browser-profile`, so a later login often
-     finds it still signed in. Needs a desktop session;
+   - `slack-client login` — needs Google Chrome installed. It opens an ordinary
+     Chrome window with nothing driving it, waits for the user to sign in, in
+     whatever tab or popup sign-in leads to, and only then reads the session
+     into `~/.cache/slack-client/session.json`. (A browser driven during
+     sign-in is what Slack's bot check refuses, with a captcha that never
+     completes.) Chrome keeps its profile in
+     `~/.cache/slack-client/browser-profile`, so a later login often finds it
+     still signed in. Needs a desktop session;
      a headless container or GUI-less WSL cannot complete it. Only
      they can do this, and from **inside a Claude Code session** —
      `! slack-client login` — since the launcher is on PATH only there. Say
