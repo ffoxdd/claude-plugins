@@ -3652,6 +3652,21 @@ class NotionAdapterSearchTest(unittest.TestCase):
             with self.subTest(token=token):
                 self.assertNotIn(token, text)
 
+    def test_count_only_advances_neither_the_ledger_nor_the_watermark(self):
+        """A listing exports no page, so a page it recorded would be skipped unread."""
+        self.start_stub(source={"ledger": self.LEDGER}, lagged=True)
+        record = ledger_record("2026-09-10T09:00:00.000Z", "2026-09-10T10:00:00Z")
+        write_ledger(self.root / self.LEDGER, {"pruned-page": record})
+        before = (self.root / self.LEDGER).read_bytes()
+
+        result = self.export("--count-only")
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((self.root / self.LEDGER).read_bytes(), before)
+        self.assertNotIn("New watermark", result.stdout)
+        self.assertIn("listed only", result.stdout)
+        self.assertFalse(self.raw.exists())
+
     def test_a_gapped_run_writes_no_ledger(self):
         result = self.export_lagged(restricted=True)
 

@@ -33,8 +33,9 @@ Nothing sensitive reaches a session merely from running this:
     `<intake>/<source name>/`, one per page and named by its page id, for a
     covered gate to digest. The run is refused before any request unless that
     folder is absent or empty and, inside a git work tree, ignored there (see
-    `raw_directory.py`). With `--count-only`, pages are listed and nothing of
-    theirs is written anywhere. A run that fails part-way deletes the side files
+    `raw_directory.py`). With `--count-only`, pages are listed, nothing of
+    theirs is written anywhere, and neither the ledger nor the watermark
+    advances. A run that fails part-way deletes the side files
     it wrote, since no export would point at them. A run that wrote side files
     leaves a receipt with one batch per location (`run_receipts.py`), before it
     writes the ledger, and no run starts while its own receipt for the source
@@ -724,10 +725,6 @@ def main(argv=None):
     if not changed:
         print("Nothing to digest: skip the gate.")
 
-    elif arguments.count_only:
-        print("Changed pages were listed only; run without --count-only to have them "
-              "summarized.")
-
     if gaps:
         print("Watermark not advanced: keep the previous one, so the next run re-covers "
               "this window.")
@@ -737,6 +734,14 @@ def main(argv=None):
             print(f"  - {message}", file=sys.stderr)
 
         return EXIT_GAPS
+
+    # A listing exported no page, so recording its pages in the ledger, or moving
+    # the watermark past them, would have the next run skip text nobody read.
+    if arguments.count_only:
+        print("Pages were listed only, and the ledger and watermark were not advanced: run "
+              "without --count-only to export them.")
+
+        return 0
 
     # The receipt goes before the ledger: a run stopped between the two leaves a
     # receipt and an unmoved ledger, so the next run is refused rather than
