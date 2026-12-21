@@ -120,7 +120,10 @@ batches, by id and path only. Until the receipt moves to processed with its
 batches, that source's adapter refuses to start, since a second run would skip
 what the first one ledgered. `pending_runs.py` lists the receipts, and session
 start counts them, so a sync that ended early is picked up by the next one with
-its watermark intact.
+its watermark intact. Under a covered gate, `gate_prompts.py` writes one prompt
+per batch awaiting its digest, from the gate's own brief and the organization's
+reading notes, into an owner-only folder outside intake and every repository,
+and prints a line per batch for the session to run the gate on.
 
 **One item outside a sync.** `knowledge-base-item`, also on PATH from this
 plugin's `bin/`, reads a single meeting or page of a `fathom`, `notion` or

@@ -4,8 +4,8 @@ An adapter that advances a committed ledger has marked items handled that exist
 only as raw files awaiting a gate, and its watermark is otherwise only on
 stdout. The receipt it writes is pinned here: its content per adapter, the runs
 that write none, the refusal to start while one is waiting, the order against
-the ledger, and the readers — `pending_runs.py`, session start and the
-intake migration. Every adapter runs against the stub transport
+the ledger, and the readers — `pending_runs.py`, `gate_prompts.py`, session
+start and the intake migration. Every adapter runs against the stub transport
 its own test class already uses; nothing reaches a network.
 """
 
@@ -14,6 +14,7 @@ import io
 import json
 import os
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -28,6 +29,8 @@ from test_intake_location import StateHomeCase
 from test_knowledge_base import ADAPTER_SCRIPTS, PLUGIN, register, write_register
 
 SKILL_SCRIPTS = support.plugin_root(PLUGIN) / ADAPTER_SCRIPTS
+
+REFERENCES = SKILL_SCRIPTS.parent / "references"
 
 sys.path.insert(0, str(SKILL_SCRIPTS))
 sys.path.insert(0, str(support.plugin_root(PLUGIN) / "scripts"))
@@ -477,6 +480,178 @@ class PendingRunsTest(KnowledgeBaseCase):
             "name": "fathom-101", "kind": "meeting", "status": "awaiting-digest",
             "digest": str(self.digest("fathom", "fathom-101")),
             "files": [str(self.intake / "fathom" / "fathom-101.md")]}])
+
+
+class GatePromptsTest(KnowledgeBaseCase):
+    def setUp(self):
+        super().setUp()
+        self.temporary = self.base / "temporary"
+        self.temporary.mkdir()
+        self.brief = self.base / "brief.md"
+        self.brief.write_text("GATE-BRIEF-MARKER\n", encoding="utf-8")
+        self.notes = self.base / "notes.md"
+        self.notes.write_text("READING-NOTES-MARKER\n", encoding="utf-8")
+        self.write_receipt("chat", [("C001", "chat", ["chat/C001.md"])])
+        self.write_receipt("fathom", [("fathom-101", "meeting", ["fathom/fathom-101.md"])])
+
+    def gate_prompts(self, *extra):
+        temporary = str(self.temporary)
+
+        return self.run_script("gate_prompts.py",
+                               ["--brief", self.brief, "--notes", self.notes, *extra],
+                               TMPDIR=temporary, TEMP=temporary, TMP=temporary)
+
+    def prompts_home(self):
+        [home] = list(self.temporary.iterdir())
+
+        return home
+
+    def lines(self, result):
+        return [line.split("\t") for line in result.stdout.splitlines()]
+
+    def test_one_line_per_awaiting_batch_with_every_path_absolute(self):
+        result = support.succeeded(self.gate_prompts())
+
+        lines = sorted(self.lines(result), key=lambda fields: fields[1])
+
+        self.assertEqual([fields[1:] for fields in lines], [
+            [str(self.digest("chat", "C001")), str(self.intake / "chat" / "C001.md")],
+            [str(self.digest("fathom", "fathom-101")), str(self.intake / "fathom" / "fathom-101.md")],
+        ])
+
+        for fields in lines:
+            with self.subTest(prompt=fields[0]):
+                prompt = Path(fields[0])
+                self.assertTrue(prompt.is_absolute())
+                self.assertEqual(prompt.parent.parent.parent, self.prompts_home())
+                self.assertEqual(prompt.name, f"{Path(fields[1]).stem}.md")
+
+    def test_a_prompt_holds_its_parts_in_order(self):
+        result = support.succeeded(self.gate_prompts())
+        [fields] = [fields for fields in self.lines(result) if "fathom-101" in fields[1]]
+        prompt = Path(fields[0]).read_text(encoding="utf-8")
+        digest_brief = (REFERENCES / "digest-brief.md").read_text(encoding="utf-8").strip()
+        transcripts = (REFERENCES / "transcripts.md").read_text(encoding="utf-8").strip()
+
+        positions = [prompt.index(part) for part in (
+            f"Raw files:\n- {self.intake / 'fathom' / 'fathom-101.md'}",
+            f"Digest output path: {self.digest('fathom', 'fathom-101')}",
+            digest_brief, transcripts, "READING-NOTES-MARKER", "GATE-BRIEF-MARKER")]
+
+        self.assertEqual(positions, sorted(positions))
+
+    def test_only_a_meeting_gets_the_transcripts_reference(self):
+        result = support.succeeded(self.gate_prompts())
+        transcripts = (REFERENCES / "transcripts.md").read_text(encoding="utf-8").strip()
+
+        for fields in self.lines(result):
+            with self.subTest(prompt=fields[0]):
+                text = Path(fields[0]).read_text(encoding="utf-8")
+                self.assertEqual(transcripts in text, "fathom" in fields[1])
+
+    def test_a_digested_batch_gets_no_prompt(self):
+        self.raw_file("digests/chat/C001.md", "synthetic digest")
+
+        result = support.succeeded(self.gate_prompts())
+
+        self.assertEqual([fields[1] for fields in self.lines(result)],
+                         [str(self.digest("fathom", "fathom-101"))])
+
+    def test_a_source_narrows_it_to_that_receipt(self):
+        result = support.succeeded(self.gate_prompts("--source", "chat"))
+
+        self.assertEqual([fields[1] for fields in self.lines(result)],
+                         [str(self.digest("chat", "C001"))])
+
+    def test_running_twice_rewrites_the_same_prompts(self):
+        first = support.succeeded(self.gate_prompts())
+        contents = {fields[0]: Path(fields[0]).read_text(encoding="utf-8")
+                    for fields in self.lines(first)}
+
+        second = support.succeeded(self.gate_prompts())
+
+        self.assertEqual(second.stdout, first.stdout)
+        self.assertEqual({fields[0]: Path(fields[0]).read_text(encoding="utf-8")
+                          for fields in self.lines(second)}, contents)
+
+    @unittest.skipIf(os.name == "nt", "Windows has no mode bits")
+    def test_prompts_are_their_owners_alone(self):
+        result = support.succeeded(self.gate_prompts())
+        prompt = Path(self.lines(result)[0][0])
+
+        self.assertEqual(stat.S_IMODE(prompt.stat().st_mode), 0o600)
+
+        for folder in (prompt.parent, prompt.parent.parent, self.prompts_home()):
+            with self.subTest(folder=folder):
+                self.assertEqual(stat.S_IMODE(folder.stat().st_mode), 0o700)
+
+    def test_a_batch_whose_prompt_path_needs_another_character_is_refused_by_name(self):
+        self.write_receipt("chat", [("C001", "chat", ["chat/C001.md"]),
+                                    ("has space", "chat", ["chat/other.md"])])
+
+        result = self.gate_prompts()
+
+        self.assertEqual(result.returncode, 3)
+        self.assertIn("chat/has space", result.stderr)
+        self.assertIn("[A-Za-z0-9_./:=,@+-]", result.stderr)
+        self.assertEqual(sorted(Path(fields[1]).stem for fields in self.lines(result)),
+                         ["C001", "fathom-101"])
+
+    def test_a_batch_name_that_climbs_out_is_refused(self):
+        self.write_receipt("chat", [("..", "chat", ["chat/C001.md"])])
+
+        result = self.gate_prompts("--source", "chat")
+
+        self.assertEqual(result.returncode, 3)
+        self.assertIn("not one path segment", result.stderr)
+
+    def test_a_prompts_folder_that_is_a_file_is_refused(self):
+        home = self.temporary / f"knowledge-base-prompts-{self.user()}"
+        home.write_text("", encoding="utf-8")
+
+        result = self.gate_prompts()
+
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("is not a folder", result.stderr)
+        self.assertEqual(result.stdout, "")
+
+    @unittest.skipIf(os.name == "nt", "a symbolic link needs a privilege on Windows")
+    def test_a_prompts_folder_reached_through_a_link_is_refused(self):
+        elsewhere = self.base / "elsewhere"
+        elsewhere.mkdir()
+        (self.temporary / f"knowledge-base-prompts-{self.user()}").symlink_to(elsewhere)
+
+        result = self.gate_prompts()
+
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("is a link", result.stderr)
+        self.assertEqual(list(elsewhere.iterdir()), [])
+
+    @unittest.skipIf(not hasattr(os, "getuid"), "no numeric user ids")
+    def test_a_folder_another_user_owns_is_refused(self):
+        import gate_prompts
+
+        folder = self.base / "owned"
+        folder.mkdir()
+
+        with mock.patch.object(gate_prompts.os, "getuid", return_value=os.getuid() + 1):
+            with self.assertRaises(gate_prompts.Refused) as refusal:
+                gate_prompts.private_directory(folder)
+
+        self.assertIn("belongs to another user", str(refusal.exception))
+
+    def test_an_unreadable_brief_is_refused(self):
+        self.brief.unlink()
+
+        result = self.gate_prompts()
+
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("cannot be read", result.stderr)
+
+    def user(self):
+        import gate_prompts
+
+        return gate_prompts.user_identity()
 
 
 class SessionStartTest(KnowledgeBaseCase):

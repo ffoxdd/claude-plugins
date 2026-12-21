@@ -370,8 +370,13 @@ intake never crosses the gate:
    Each batch goes to the gate with the raw file paths, the digest path, and
    `references/digest-brief.md`,
    the knowledge-base half of the gate's brief (with
-   `references/transcripts.md` for a meeting). The gate's own instructions carry
-   what a digest must leave out, and state the size of batch it accepts.
+   `references/transcripts.md` for a meeting). `gate_prompts.py` (see "Running
+   the shipped adapters") assembles that prompt for every batch a receipt lists
+   as awaiting its digest, from the gate's own brief and the organization's
+   reading notes, and prints one line per batch; **the session runs the gate
+   once per printed line**, in the form the gate's own instructions give. The
+   gate's instructions also carry what a digest must leave out, and state the
+   size of batch it accepts.
 3. **A batch is one conversation, one meeting, or one group of pages** where it
    fits within the gate's limits; a larger one is split.
 4. **The session reads a digest only once the gate releases it.** A `revise`
@@ -607,6 +612,25 @@ One line per run, `source<TAB>watermark<TAB>output`, then one per batch,
 the batch's raw files is left where the run wrote it. `no pending runs` when
 there are none; `--json` gives the same as JSON. Session start says how many
 runs and batches are waiting, and nothing when none are.
+
+**Gate prompts** — under a covered gate, one prompt per batch awaiting its
+digest:
+
+```
+uv run <SKILL_DIR>/scripts/gate_prompts.py --brief <the gate's brief> [--notes <file>]... [--source <name>]
+```
+
+Each prompt is the batch's raw file paths, its digest path,
+`references/digest-brief.md`, `references/transcripts.md` for a meeting, each
+`--notes` file and then the brief, in that order. The brief is the gate's own,
+which the organization's gate plugin ships, and the notes its reading notes;
+this script knows nothing of either. It prints, per batch, the prompt path, the
+digest path and each raw file, tab-separated and absolute, and the session runs
+the gate once per line. Prompts go to an owner-only folder under the system's
+temporary directory, outside intake and every repository; a folder there that is
+a link or another user's is refused, and so is a batch whose prompt path would
+hold a character outside `[A-Za-z0-9_./:=,@+-]`, by name. Running it again
+rewrites the same prompts.
 
 **Notion page changes** — the walk the sweep runs on each page, for reading one
 page by hand, such as a page someone points at outside a sync:

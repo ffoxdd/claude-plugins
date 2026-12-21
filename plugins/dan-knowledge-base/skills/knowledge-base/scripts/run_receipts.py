@@ -28,7 +28,8 @@ second run would skip what the first one ledgered and write over its export.
 The receipt is an ordinary intake file: once its batches are integrated the
 session moves it to `processed/` with them, and the refusal lifts.
 
-`pending_runs.py` lists receipts, reading them through `pending`.
+`pending_runs.py` lists receipts, and `gate_prompts.py` writes a gate prompt for
+each batch still awaiting its digest; both read them through `pending`.
 """
 
 import json
