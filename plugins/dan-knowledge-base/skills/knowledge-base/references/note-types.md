@@ -141,6 +141,15 @@ On a sync, **append the dated entry to the log, then correct the snapshot in
 place**, deleting whatever the new information retires. The log is why the
 snapshot is allowed to forget.
 
+The session writes the snapshot itself, from the log entries dated since the
+snapshot's own last-updated line. Where the snapshot is too long to rewrite in
+the session's own context, it launches the plugin's `snapshot-writer` agent,
+one at a time and with a named model, its brief naming that one note and those
+entries by file and heading. The agent edits only that note, refuses one whose
+frontmatter is not `note-type: snapshot`, and returns what it changed in each
+section and every statement it was unsure the entries retire, which the session
+settles or names in its report.
+
 ## Queue — a companion to an expensive document
 
 A queue is a companion note to a higher-effort output document. Incoming

@@ -135,6 +135,35 @@ class DefaultModelTest(GuardCase):
         self.assertEqual(self.decision(UNNAMED, CLAUDE_CODE_SUBAGENT_MODEL="inherit"), "deny")
 
 
+class SnapshotWriterTest(GuardCase):
+    """The knowledge-base plugin's snapshot writer edits one existing note and runs
+    on the model its launching session names: it declares none, so the guard
+    holds a spawn that names none, and it holds no tool that writes a new file
+    or runs a command."""
+
+    DEFINITION = support.plugin_root("dan-knowledge-base") / "agents" / "snapshot-writer.md"
+
+    def install(self):
+        directory = self.home / "plugins" / "cache" / "shelf" / "dan-knowledge-base" / "agents"
+        directory.mkdir(parents=True, exist_ok=True)
+        (directory / self.DEFINITION.name).write_text(
+            self.DEFINITION.read_text(encoding="utf-8"), encoding="utf-8")
+
+    def test_it_holds_file_reading_and_editing_tools_only(self):
+        fields = support.frontmatter(self.DEFINITION)
+        tools = {tool.strip() for tool in fields["tools"].split(",")}
+
+        self.assertEqual(tools, {"Read", "Edit", "Grep", "Glob"})
+        self.assertNotIn("model", fields)
+
+    def test_a_spawn_must_name_its_model(self):
+        self.install()
+        spawn = {"subagent_type": "dan-knowledge-base:snapshot-writer", "prompt": "x"}
+
+        self.assertEqual(self.decision(spawn), "deny")
+        self.assertIsNone(self.decision({**spawn, "model": "sonnet"}))
+
+
 class HookWiringTest(unittest.TestCase):
     def test_the_hook_runs_on_every_agent_call(self):
         hooks = support.read_json(

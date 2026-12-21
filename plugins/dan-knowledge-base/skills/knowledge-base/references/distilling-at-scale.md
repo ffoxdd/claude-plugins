@@ -180,7 +180,10 @@ given, and each note is given to one of them:
   `returned.md` leaves no point from it unsettled, the owner having written
   from it already.
 - **New notes** are created from the handoffs for them.
-- **Each log entry and each snapshot** is written once, by its note's type.
+- **Each log entry and each snapshot** is written once, by its note's type. A
+  snapshot too long for the writer's own context goes to the plugin's
+  `snapshot-writer` agent, given that one note and the log entries since its
+  last update, as `note-types.md` lays out.
 - **Each point a reader left unsettled** is settled here or named in the
   session's report.
 

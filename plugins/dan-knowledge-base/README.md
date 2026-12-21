@@ -165,7 +165,9 @@ ship here with file tools and no shell. Each edits copies of its notes under
 plugin grants nothing for either: the sync asks you to confirm rules allowing
 Edit and Write under `scratch/readers/`, and Read on the intake and on this
 skill's own files, before it starts them. `scripts/fan_out.py` makes those copies, checks each reader and
-copies its notes back.
+copies its notes back. A snapshot too long for the session to rewrite in its own
+context goes to the `snapshot-writer` agent, which edits that one note in place
+from the log entries since its last update and touches nothing else.
 
 ## The bundled Slack client, stated plainly
 
