@@ -13,13 +13,16 @@
 For the knowledge base around the working directory, each receipt an adapter
 left (`run_receipts.py`) is one line, then one indented line per batch:
 
-    <source>\t<watermark>\t<output>
+    <source>\t<adapter>\t<watermark>\t<output>
       <batch>\t<kind>\t<status>\t<digest path>
+
+Two adapters can read one source, each with its own receipt and watermark, so a
+run is named by both.
 
 `status` is `awaiting-digest`, `digested` once the batch's digest exists (a gate
 writes no digest it has not released), or `moved` once none of the batch's raw
 files is left where the run wrote it. The watermark is the one the run printed:
-the one to write for that source once its batches are integrated. A receipt
+the one to write for that source's adapter once its batches are integrated. A receipt
 that cannot be read is `<receipt path>\tunreadable`. With none it prints
 `no pending runs`. `--json` prints the same as one JSON list.
 
@@ -46,7 +49,7 @@ def receipt_lines(receipt):
     if not receipt.readable:
         return [f"{receipt.path}\tunreadable"]
 
-    return [f"{receipt.source}\t{receipt.watermark}\t{receipt.output}",
+    return [f"{receipt.source}\t{receipt.adapter}\t{receipt.watermark}\t{receipt.output}",
             *(f"  {batch.name}\t{batch.kind}\t{batch.status}\t{batch.digest}"
               for batch in receipt.batches)]
 

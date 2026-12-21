@@ -41,7 +41,8 @@ search runs over Notion's REST API, and each result is placed in the page tree
     exists, read directly by the session a register requires, and read as any
     intake otherwise. A run whose manifest lists a readable item leaves a
     receipt naming the file as that batch (`run_receipts.py`), before it writes
-    the ledger, and no run starts while the source's receipt is there. Nobody runs the walk page by page. A database in the manifest is listed only: its edited rows are pages,
+    the ledger, and no run starts while its own receipt for the source is
+    there. Nobody runs the walk page by page. A database in the manifest is listed only: its edited rows are pages,
     and arrive as their own results;
   * **stdout** carries the output path, counts and the new watermark, and
     **stderr** carries progress, gaps, a request path and a status only. Neither
@@ -367,7 +368,7 @@ def main(argv=None):
         rules = ReadingRules.from_source(source)
         since = read_watermark(arguments.watermark)
         output = raw_directory.output_checked(arguments.output)
-        run_receipts.refuse_while_pending(arguments.source)
+        run_receipts.refuse_while_pending(arguments.source, "notion-sweep")
         ledger = Ledger.from_source(source, arguments.source, since, since - index_lag(source),
                                     "notion_sweep")
         notion = Notion.from_source(source, notion_credential.authorization(source))

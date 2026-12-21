@@ -40,7 +40,7 @@ tree, be git-ignored (`raw_directory.py`), so a gate stands between it and the
 session like any other intake. Under the intake directory the run writes
 nothing but that file, whose name the caller chooses, and, when the file holds a
 recap or a notice, its receipt (`run_receipts.py`), before the ledger; no run
-starts while the source's receipt is there.
+starts while its own receipt for the source is there.
 """
 
 import argparse
@@ -586,7 +586,7 @@ def main(argv=None):
         document, root = configuration.load()
         source = configuration.source(arguments.source)
         output = raw_directory.output_checked(arguments.output)
-        run_receipts.refuse_while_pending(arguments.source)
+        run_receipts.refuse_while_pending(arguments.source, "email")
 
     except configuration.ConfigurationError as error:
         print(f"email_sweep: {error}", file=sys.stderr)

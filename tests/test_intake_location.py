@@ -1143,7 +1143,7 @@ class OpaqueNameTest(unittest.TestCase):
 
         self.assertOpaque(intake, result)
         self.assertEqual(sorted(path.name for path in intake.iterdir()),
-                         [".intake-claim", "export.md", "notion.run.json"])
+                         [".intake-claim", "export.md", "notion.notion-sweep.run.json"])
 
 
 class AutomaticMigrationTest(StateHomeCase):

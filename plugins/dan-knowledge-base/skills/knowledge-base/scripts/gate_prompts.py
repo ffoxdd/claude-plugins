@@ -11,7 +11,7 @@
     uv run gate_prompts.py --brief FILE [--notes FILE]... [--source NAME]
 
 For every batch a run receipt in the knowledge base around the working directory
-lists as `awaiting-digest` (`pending_runs.py`), of `NAME`'s receipt alone when
+lists as `awaiting-digest` (`pending_runs.py`), of `NAME`'s receipts alone when
 `--source` is given, it writes a prompt holding, in order:
 
   * `Raw files:`, the batch's raw files by absolute path;
@@ -206,7 +206,7 @@ def main(argv=None):
     parser.add_argument("--notes", action="append", default=[],
                         help="a file of the organization's reading notes, appended verbatim; "
                              "may be given more than once")
-    parser.add_argument("--source", help="write prompts for this source's receipt alone")
+    parser.add_argument("--source", help="write prompts for this source's receipts alone")
     arguments = parser.parse_args(argv)
 
     try:

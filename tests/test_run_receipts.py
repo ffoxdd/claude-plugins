@@ -46,8 +46,9 @@ if sys.argv[1] == "memberships":
 """
 
 
-def receipt_of(intake, source):
-    return json.loads((intake / f"{source}.run.json").read_text(encoding="utf-8"))
+def receipt_of(intake, source, adapter=None):
+    """The receipt `adapter` (by default the adapter named as the source) left."""
+    return json.loads((intake / f"{source}.{adapter or source}.run.json").read_text(encoding="utf-8"))
 
 
 def printed_watermark(result):
@@ -87,15 +88,18 @@ class KnowledgeBaseCase(unittest.TestCase):
 
         return path
 
-    def write_receipt(self, source, batches, watermark="2026-12-20T10:00:00Z", output="export.md"):
+    def write_receipt(self, source, batches, watermark="2026-12-20T10:00:00Z", output="export.md",
+                      adapter=None):
         """A receipt as an adapter writes one, its batches given as
-        (name, kind, [relative raw file]) with each raw file created."""
+        (name, kind, [relative raw file]) with each raw file created. The adapter
+        is the source's name unless given."""
+        adapter = adapter or source
         for _, _, files in batches:
             for file in files:
                 self.raw_file(file)
 
-        (self.intake / f"{source}.run.json").write_text(json.dumps({
-            "source": source, "adapter": "chat", "finished": "2026-12-20T10:05:00Z",
+        (self.intake / f"{source}.{adapter}.run.json").write_text(json.dumps({
+            "source": source, "adapter": adapter, "finished": "2026-12-20T10:05:00Z",
             "watermark": watermark, "output": output,
             "batches": [{"name": name, "kind": kind, "files": files}
                         for name, kind, files in batches],
@@ -144,7 +148,7 @@ class ReceiptModuleTest(KnowledgeBaseCase):
         self.assertEqual(receipt.batches[0].status, run_receipts.MOVED)
 
     def test_a_receipt_that_cannot_be_read_is_listed_as_such(self):
-        (self.intake / "chat.run.json").write_text("{not json", encoding="utf-8")
+        (self.intake / "chat.chat.run.json").write_text("{not json", encoding="utf-8")
 
         [receipt] = run_receipts.pending(json.loads(self.config.read_text()), self.root)
 
@@ -153,12 +157,33 @@ class ReceiptModuleTest(KnowledgeBaseCase):
     def test_the_refusal_names_the_listing_and_what_to_finish(self):
         self.write_receipt("chat", [("C001", "chat", ["chat/C001.md"])])
 
-        refusal = self.in_root(run_receipts.pending_refusal, "chat")
+        refusal = self.in_root(run_receipts.pending_refusal, "chat", "chat")
 
-        self.assertIn(str(self.intake / "chat.run.json"), refusal)
+        self.assertIn(str(self.intake / "chat.chat.run.json"), refusal)
         self.assertIn("pending_runs.py", refusal)
         self.assertIn("move to processed", refusal)
-        self.assertIsNone(self.in_root(run_receipts.pending_refusal, "fathom"))
+        self.assertIsNone(self.in_root(run_receipts.pending_refusal, "chat", "fathom"))
+
+    def test_an_adapter_is_held_back_by_its_own_receipt_alone(self):
+        """The sweep and the export read one Notion entry, each with its own
+        receipt and watermark."""
+        self.write_receipt("notion", [("sweep", "pages", ["sweep.md"])], adapter="notion-sweep")
+
+        self.assertIsNotNone(self.in_root(run_receipts.pending_refusal, "notion", "notion-sweep"))
+        self.assertIsNone(self.in_root(run_receipts.pending_refusal, "notion", "notion"))
+
+    def test_a_batch_name_another_run_of_the_source_lists_is_refused(self):
+        """Both runs' digests go to digests/<source>/, so one name would be one
+        digest path."""
+        self.write_receipt("notion", [("hub", "pages", ["notion/hub-page.md"])], adapter="notion")
+        output = self.raw_file("hub.md")
+
+        with self.assertRaises(run_receipts.configuration.ConfigurationError) as refusal:
+            self.in_root(run_receipts.write, "notion", "notion-sweep", "2026-12-21T00:00:00Z",
+                         output, [run_receipts.Batch("hub", "pages", (output,))])
+
+        self.assertIn("hub", str(refusal.exception))
+        self.assertFalse((self.intake / "notion.notion-sweep.run.json").exists())
 
     @unittest.skipIf(shutil.which("git") is None, "needs git")
     def test_a_receipt_git_would_not_ignore_is_refused_before_the_run(self):
@@ -166,7 +191,7 @@ class ReceiptModuleTest(KnowledgeBaseCase):
                        timeout=support.HANG_TIMEOUT_SECONDS)
         (self.root / ".gitignore").write_text("inbox/chat/\ninbox/export.md\n", encoding="utf-8")
 
-        refusal = self.in_root(run_receipts.pending_refusal, "chat")
+        refusal = self.in_root(run_receipts.pending_refusal, "chat", "chat")
 
         self.assertIn("the run receipt", refusal)
         self.assertIn("must be git-ignored", refusal)
@@ -196,7 +221,7 @@ class ChatReceiptTest(unittest.TestCase):
         result = self.case.export("--count-only")
         self.assertEqual(result.returncode, 0, result.stderr)
 
-        self.assertFalse((self.intake / "chat.run.json").exists())
+        self.assertFalse((self.intake / "chat.chat.run.json").exists())
 
     def test_nothing_to_digest_writes_no_receipt(self):
         self.case.use_client(QUIET_CHAT_CLIENT)
@@ -205,7 +230,7 @@ class ChatReceiptTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
 
         self.assertIn("skip the gate", result.stdout)
-        self.assertFalse((self.intake / "chat.run.json").exists())
+        self.assertFalse((self.intake / "chat.chat.run.json").exists())
 
     def test_a_waiting_receipt_refuses_the_next_run_before_any_fetch(self):
         self.assertEqual(self.case.export().returncode, 0)
@@ -246,7 +271,7 @@ class FathomReceiptTest(unittest.TestCase):
         result = self.case.export("--count-only")
         self.assertEqual(result.returncode, 0, result.stderr)
 
-        self.assertFalse((self.intake / "fathom.run.json").exists())
+        self.assertFalse((self.intake / "fathom.fathom.run.json").exists())
 
     def test_a_gap_that_withholds_the_watermark_writes_no_receipt(self):
         self.case.start_stub(failing_cursor=403)
@@ -254,7 +279,7 @@ class FathomReceiptTest(unittest.TestCase):
         result = self.case.export()
 
         self.assertEqual(result.returncode, 3)
-        self.assertFalse((self.intake / "fathom.run.json").exists())
+        self.assertFalse((self.intake / "fathom.fathom.run.json").exists())
 
     def test_nothing_to_digest_writes_no_receipt(self):
         created = fixtures.fathom_time(fixtures.StubFathom.WATERMARK_TIME + timedelta(hours=2))
@@ -265,7 +290,7 @@ class FathomReceiptTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
 
         self.assertIn("Nothing to digest", result.stdout)
-        self.assertFalse((self.intake / "fathom.run.json").exists())
+        self.assertFalse((self.intake / "fathom.fathom.run.json").exists())
 
     def test_a_waiting_receipt_refuses_before_any_request_or_ledger(self):
         self.assertEqual(self.case.export().returncode, 0)
@@ -302,7 +327,7 @@ class NotionReceiptTest(unittest.TestCase):
         result = self.case.export()
         self.assertEqual(result.returncode, 0, result.stderr)
 
-        receipt = receipt_of(self.intake, "notion-covered")
+        receipt = receipt_of(self.intake, "notion-covered", "notion")
         side_files = sorted(f"notion-covered/{path.name}" for path in self.case.raw.glob("*.md"))
 
         self.assertEqual(receipt["adapter"], "notion")
@@ -315,12 +340,12 @@ class NotionReceiptTest(unittest.TestCase):
     def test_count_only_writes_no_receipt(self):
         self.assertEqual(self.case.export("--count-only").returncode, 0)
 
-        self.assertFalse((self.intake / "notion-covered.run.json").exists())
+        self.assertFalse((self.intake / "notion-covered.notion.run.json").exists())
 
     def test_a_quiet_window_writes_no_receipt(self):
         self.assertEqual(self.case.export(watermark="2026-09-30T00:00:00Z").returncode, 0)
 
-        self.assertFalse((self.intake / "notion-covered.run.json").exists())
+        self.assertFalse((self.intake / "notion-covered.notion.run.json").exists())
 
     def test_a_gap_that_withholds_the_watermark_writes_no_receipt(self):
         self.case.write_source([{"name": "Operations hub", "id": "hub"},
@@ -328,20 +353,69 @@ class NotionReceiptTest(unittest.TestCase):
 
         self.assertEqual(self.case.export().returncode, 3)
 
-        self.assertFalse((self.intake / "notion-covered.run.json").exists())
+        self.assertFalse((self.intake / "notion-covered.notion.run.json").exists())
 
 
 class NotionSearchReceiptTest(unittest.TestCase):
     def test_a_waiting_receipt_refuses_before_any_request(self):
         case = fixture(self, fixtures.NotionAdapterSearchTest)
         (case.output.parent).mkdir(parents=True, exist_ok=True)
-        (case.output.parent / "notion-covered.run.json").write_text("{}", encoding="utf-8")
+        (case.output.parent / "notion-covered.notion.run.json").write_text("{}", encoding="utf-8")
 
         result = case.export()
 
         self.assertEqual(result.returncode, 1)
         self.assertIn("pending_runs.py", result.stderr)
         self.assertEqual(case.stub.authorizations, [])
+
+
+class SharedNotionSourceTest(unittest.TestCase):
+    """One `notion` entry, as a register declares it: adapter `notion-sweep`, its
+    own covered locations, and both the sweep and the export run against it
+    under the default `--source notion`."""
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name).resolve()
+        self.intake = self.root / "inbox"
+        claude_config = self.root / "claude.json"
+        claude_config.write_text(json.dumps({"mcpServers": {"notion": {"env": {
+            "OPENAPI_MCP_HEADERS": json.dumps({"Authorization": "Bearer secret"})}}}}))
+        self.stub = fixtures.StubNotionSearch()
+        self.addCleanup(self.stub.close)
+        self.config = write_register(self.root, register(notion={
+            "adapter": "notion-sweep", "api_base": self.stub.api_base,
+            "request_interval_seconds": 0, "credential": {"claude_config": str(claude_config)},
+            "covered_locations": [{"name": "Operations hub", "id": "hub"}]}))
+
+    def run_adapter(self, script, output):
+        return support.run_script(fixtures.adapter(script),
+                                  arguments=[fixtures.StubNotionSearch.WATERMARK, str(output)],
+                                  KNOWLEDGE_BASE_CONFIG_FILE=str(self.config))
+
+    def test_each_adapter_keeps_its_own_receipt_and_neither_holds_the_other_back(self):
+        sweep = self.run_adapter("notion_sweep.py", self.intake / "notion-sweep-2026-12-21.md")
+        export = self.run_adapter("notion_export.py", self.intake / "notion-2026-12-21.md")
+
+        self.assertEqual(sweep.returncode, 0, sweep.stderr)
+        self.assertEqual(export.returncode, 0, export.stderr)
+        swept = receipt_of(self.intake, "notion", "notion-sweep")
+        exported = receipt_of(self.intake, "notion", "notion")
+        self.assertEqual(swept["watermark"], printed_watermark(sweep))
+        self.assertEqual(exported["watermark"], printed_watermark(export))
+
+        sweep_batches = {batch["name"] for batch in swept["batches"]}
+        export_batches = {batch["name"] for batch in exported["batches"]}
+        self.assertEqual(sweep_batches, {"notion-sweep-2026-12-21"})
+        self.assertEqual(export_batches, {"hub"})
+        self.assertFalse(sweep_batches & export_batches)
+
+        listed = support.succeeded(support.run_script(
+            SKILL_SCRIPTS / "pending_runs.py", KNOWLEDGE_BASE_CONFIG_FILE=str(self.config)))
+        runs = [line.split("\t")[:2] for line in listed.stdout.splitlines()
+                if not line.startswith("  ")]
+        self.assertEqual(sorted(runs), [["notion", "notion"], ["notion", "notion-sweep"]])
 
 
 class NotionSweepReceiptTest(unittest.TestCase):
@@ -353,9 +427,9 @@ class NotionSweepReceiptTest(unittest.TestCase):
         result = self.case.sweep()
         self.assertEqual(result.returncode, 0, result.stderr)
 
-        self.assertEqual(receipt_of(self.intake, "notion"), {
+        self.assertEqual(receipt_of(self.intake, "notion", "notion-sweep"), {
             "source": "notion", "adapter": "notion-sweep",
-            "finished": receipt_of(self.intake, "notion")["finished"],
+            "finished": receipt_of(self.intake, "notion", "notion-sweep")["finished"],
             "watermark": printed_watermark(result), "output": "sweep.md",
             "batches": [{"name": "sweep", "kind": "pages", "files": ["sweep.md"]}]})
 
@@ -364,14 +438,14 @@ class NotionSweepReceiptTest(unittest.TestCase):
 
         self.assertEqual(self.case.sweep().returncode, 0)
 
-        self.assertFalse((self.intake / "notion.run.json").exists())
+        self.assertFalse((self.intake / "notion.notion-sweep.run.json").exists())
 
     def test_a_gap_that_withholds_the_watermark_writes_no_receipt(self):
         self.case.start_stub(search_status=401)
 
         self.assertEqual(self.case.sweep().returncode, 3)
 
-        self.assertFalse((self.intake / "notion.run.json").exists())
+        self.assertFalse((self.intake / "notion.notion-sweep.run.json").exists())
 
     def test_a_waiting_receipt_refuses_before_any_request(self):
         self.assertEqual(self.case.sweep().returncode, 0)
@@ -434,7 +508,7 @@ class EmailReceiptTest(KnowledgeBaseCase):
         status, _, stderr = self.run_sweep([])
         self.assertEqual(status, 0, stderr)
 
-        self.assertFalse((self.intake / "email.run.json").exists())
+        self.assertFalse((self.intake / "email.email.run.json").exists())
 
     def test_a_waiting_receipt_refuses_before_the_mailbox_is_asked(self):
         self.write_receipt("email", [("mail", "mail", ["mail.md"])])
@@ -463,7 +537,7 @@ class PendingRunsTest(KnowledgeBaseCase):
         result = support.succeeded(self.run_script("pending_runs.py"))
 
         self.assertEqual(result.stdout.splitlines(), [
-            f"chat\t1800.000000\t{self.intake / 'export.md'}",
+            f"chat\tchat\t1800.000000\t{self.intake / 'export.md'}",
             f"  C001\tchat\tawaiting-digest\t{self.digest('chat', 'C001')}",
             f"  C002\tchat\tdigested\t{self.digest('chat', 'C002')}",
         ])
@@ -475,7 +549,8 @@ class PendingRunsTest(KnowledgeBaseCase):
 
         self.assertEqual(run["source"], "fathom")
         self.assertEqual(run["watermark"], "2026-12-20T10:00:00Z")
-        self.assertEqual(run["receipt"], str(self.intake / "fathom.run.json"))
+        self.assertEqual(run["receipt"], str(self.intake / "fathom.fathom.run.json"))
+        self.assertEqual(run["adapter"], "fathom")
         self.assertEqual(run["batches"], [{
             "name": "fathom-101", "kind": "meeting", "status": "awaiting-digest",
             "digest": str(self.digest("fathom", "fathom-101")),
@@ -681,14 +756,14 @@ class MigrationKeepsReceiptsTest(StateHomeCase):
         self.write({"inbox": "inbox", "notes": "notes"}, sources={"chat": {"adapter": None}})
         inbox = self.root / "inbox"
         inbox.mkdir()
-        (inbox / "chat.run.json").write_text("synthetic receipt", encoding="utf-8")
+        (inbox / "chat.chat.run.json").write_text("synthetic receipt", encoding="utf-8")
         (inbox / "TITLE-MARKER.run.json").write_text("synthetic other", encoding="utf-8")
 
         result = self.run_script("migrate_intake.py")
 
         self.assertEqual(result.returncode, 0, result.stderr)
         target = self.home / "repository"
-        self.assertEqual((target / "chat.run.json").read_text(encoding="utf-8"), "synthetic receipt")
+        self.assertEqual((target / "chat.chat.run.json").read_text(encoding="utf-8"), "synthetic receipt")
         self.assertEqual([path.name for path in target.iterdir() if "TITLE-MARKER" in path.name], [])
 
 

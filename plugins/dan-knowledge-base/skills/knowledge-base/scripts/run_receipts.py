@@ -4,12 +4,16 @@
 An adapter that advances a committed ledger has, from then on, marked items as
 handled that exist only as raw files awaiting a gate, and its new watermark only
 on stdout. A session that ends before gating them would leave the next one with
-nothing saying so. The receipt is that record:
+nothing saying so. The receipt is that record, one per source and adapter,
+since two adapters can read one source (`notion_sweep.py` and `notion_export.py`
+against one `notion` entry), each with its own watermark:
 
-    <intake>/<source name>.run.json
+    <intake>/<source name>.<adapter>.run.json
 
-written last, once the export and every raw file are in place, and only by a
-run that wrote something to digest and printed a new watermark: never by
+the adapter being one of ADAPTERS, the word the receipt also holds.
+
+It is written last, once the export and every raw file are in place, and only
+by a run that wrote something to digest and printed a new watermark: never by
 `--count-only`, by a run that says `Nothing to digest`, or by one whose gaps
 withhold the watermark. It holds ids, counts, times and paths relative to the
 intake directory, never a title, a subject or a person's name:
@@ -20,11 +24,14 @@ intake directory, never a title, a subject or a person's name:
      "batches": [{"name": "fathom-123", "kind": "meeting",
                   "files": ["fathom/fathom-123.md"]}]}
 
-A batch's digest goes to `<intake>/digests/<source>/<batch name>.md`.
+A batch's digest goes to `<intake>/digests/<source>/<batch name>.md`, so two
+adapters sharing a source share that folder: `write` refuses a batch name
+another of the source's waiting receipts already lists.
 
-**While a receipt for its source exists, an adapter refuses to start**
+**While its own receipt exists, an adapter refuses to start**
 (`refuse_while_pending`), before any request and before reading its ledger: a
 second run would skip what the first one ledgered and write over its export.
+Another adapter's receipt for the same source holds nothing back.
 The receipt is an ordinary intake file: once its batches are integrated the
 session moves it to `processed/` with them, and the refusal lifts.
 
@@ -45,6 +52,8 @@ import raw_directory  # noqa: E402 — puts the plugin's scripts/ on the path fo
 import configuration  # noqa: E402
 
 RECEIPT_SUFFIX = ".run.json"
+
+ADAPTERS = ("chat", "fathom", "notion", "notion-sweep", "email")
 
 DIGESTS_FOLDER = "digests"
 
@@ -87,31 +96,32 @@ class Receipt:
     readable: bool = True
 
 
-def receipt_name(source_name):
-    return f"{source_name}{RECEIPT_SUFFIX}"
+def receipt_name(source_name, adapter):
+    return f"{source_name}.{adapter}{RECEIPT_SUFFIX}"
 
 
 def is_receipt_name(name):
     return name.endswith(RECEIPT_SUFFIX) and len(name) > len(RECEIPT_SUFFIX)
 
 
-def located(source_name, start=None):
-    """The absolute path of `source_name`'s receipt, confined to the intake
-    directory as every intake path is."""
+def located(source_name, adapter, start=None):
+    """The absolute path of the receipt `adapter` writes for `source_name`,
+    confined to the intake directory as every intake path is."""
     document, root = configuration.load(start)
 
-    return configuration.intake_path(document, root, receipt_name(source_name))
+    return configuration.intake_path(document, root, receipt_name(source_name, adapter))
 
 
-def pending_refusal(source_name, start=None):
-    """Why an adapter for `source_name` may not start, or None: a receipt of a
-    previous run is waiting, or the receipt this run would write is in a git
+def pending_refusal(source_name, adapter, start=None):
+    """Why `adapter` may not start for `source_name`, or None: its own receipt of
+    a previous run is waiting, or the receipt this run would write is in a git
     work tree that does not ignore it, which is asked before the first request
     rather than found once the run has fetched everything."""
-    path = located(source_name, start)
+    path = located(source_name, adapter, start)
 
     if path.exists():
-        return (f"the previous {source_name} run's receipt {path} is still there: its batches "
+        return (f"the previous {adapter} run's receipt {path} for {source_name} is still there: "
+                "its batches "
                 "await digests, or a move to processed with the receipt once they are "
                 "integrated. Running again would skip what that run recorded in its ledger "
                 "and write over its export. List it with pending_runs.py, finish it, then "
@@ -120,8 +130,8 @@ def pending_refusal(source_name, start=None):
     return raw_directory.ignore_refusal(path, "the run receipt", directory=False)
 
 
-def refuse_while_pending(source_name, start=None):
-    refusal = pending_refusal(source_name, start)
+def refuse_while_pending(source_name, adapter, start=None):
+    refusal = pending_refusal(source_name, adapter, start)
 
     if refusal:
         raise configuration.ConfigurationError(refusal)
@@ -134,8 +144,9 @@ def write(source_name, adapter, watermark, output, batches, start=None, finished
     path is not one ungated text may be written to."""
     document, root = configuration.load(start)
     intake = configuration.prepare_intake_directory(document, root)
-    path = configuration.intake_path(document, root, receipt_name(source_name))
-    refusal = raw_directory.ignore_refusal(path, "the run receipt", directory=False)
+    path = configuration.intake_path(document, root, receipt_name(source_name, adapter))
+    refusal = raw_directory.ignore_refusal(path, "the run receipt", directory=False) \
+        or batch_name_refusal(document, root, source_name, path, batches)
 
     if refusal:
         raise configuration.ConfigurationError(refusal)
@@ -153,6 +164,22 @@ def write(source_name, adapter, watermark, output, batches, start=None, finished
     path.write_text(json.dumps(content, indent=2) + "\n", encoding="utf-8")
 
     return path
+
+
+def batch_name_refusal(document, root, source_name, path, batches):
+    """Why these batches would share a digest path with a batch another waiting
+    receipt for the same source lists, or None."""
+    taken = {batch.name for receipt in pending(document, root)
+             if receipt.readable and receipt.source == source_name and receipt.path != path
+             for batch in receipt.batches}
+    shared = sorted(taken & {batch.name for batch in batches})
+
+    if not shared:
+        return None
+
+    return (f"another waiting run for {source_name} already lists batch(es) {', '.join(shared)}, "
+            f"whose digests would share a path under digests/{source_name}/; finish that run, "
+            "or give this run's output another name")
 
 
 def utc_now():

@@ -115,10 +115,11 @@ and counts, never a title or a name. `layout.retention_days`, when set, deletes
 processed intake older than that at session start.
 
 **A run that wrote something to digest leaves a receipt**,
-`<intake>/<source>.run.json`: the watermark it printed, its output file and its
-batches, by id and path only. Until the receipt moves to processed with its
-batches, that source's adapter refuses to start, since a second run would skip
-what the first one ledgered. `pending_runs.py` lists the receipts, and session
+`<intake>/<source>.<adapter>.run.json`: the watermark it printed, its output
+file and its batches, by id and path only. Until the receipt moves to processed
+with its batches, that adapter refuses to start for that source, since a second
+run would skip what the first one ledgered; another adapter reading the same
+source keeps its own receipt. `pending_runs.py` lists the receipts, and session
 start counts them, so a sync that ended early is picked up by the next one with
 its watermark intact. Under a covered gate, `gate_prompts.py` writes one prompt
 per batch awaiting its digest, from the gate's own brief and the organization's

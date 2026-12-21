@@ -26,8 +26,8 @@ is refused before any request unless git ignores them and the raw-text folder
 is absent or empty (see `raw_directory.py`). With `--count-only` the window is
 fetched only far enough to advance the watermark, and no message is written
 anywhere: the index carries counts alone. A run that wrote a raw file leaves a
-receipt naming each as a batch (`run_receipts.py`), and no run starts while the
-source's receipt is there.
+receipt naming each as a batch (`run_receipts.py`), and no run starts while its
+own receipt for the source is there.
 
 Nothing sensitive reaches a session merely from running this. Stdout and stderr
 carry the output path, the raw files by conversation id, counts, the new
@@ -616,7 +616,7 @@ def main(argv=None):
         raw_text_directory = None if arguments.count_only else raw_directory.checked(
             arguments.source)
         output = raw_directory.output_checked(arguments.output)
-        run_receipts.refuse_while_pending(arguments.source)
+        run_receipts.refuse_while_pending(arguments.source, "chat")
 
     except configuration.ConfigurationError as error:
         print(f"chat_export: {error}", file=sys.stderr)

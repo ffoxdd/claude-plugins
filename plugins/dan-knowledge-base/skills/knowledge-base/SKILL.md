@@ -25,12 +25,12 @@ If the repo doesn't exist yet, `/dan-knowledge-base:init` scaffolds one.
 ## Layout
 
 ```
-<intake>/                   raw intake — outside the repository
-<intake>/<source>.run.json  an adapter run's receipt, until its batches are integrated
-<intake>/digests/           what a covered gate wrote from raw intake
-<intake>/processed/         intake already distilled
-notes/                      distilled knowledge — committed
-notes/.sync-state           per-source watermarks — committed
+<intake>/                             raw intake — outside the repository
+<intake>/<source>.<adapter>.run.json  an adapter run's receipt, until its batches are integrated
+<intake>/digests/                     what a covered gate wrote from raw intake
+<intake>/processed/                   intake already distilled
+notes/                                distilled knowledge — committed
+notes/.sync-state                     per-source watermarks — committed
 ```
 
 **`<intake>` lives outside every repository**, in one per-user intake home:
@@ -85,17 +85,22 @@ move them to processed; and, in either layout, when its folder is in a git work
 tree that does not ignore it, or git cannot judge it. These files never join the
 queue; they move to `<intake>/processed/` once integrated.
 
-**A finished adapter run leaves a receipt**, `<intake>/<source>.run.json`,
+**A finished adapter run leaves a receipt**,
+`<intake>/<source>.<adapter>.run.json`, the adapter being `chat`, `fathom`,
+`notion`, `notion-sweep` or `email`, so two adapters reading one source (the
+sweep and the export against one Notion entry) each keep their own. It is
 written last and only by a run that wrote something to digest and printed a new
 watermark (not by `--count-only`, by `Nothing to digest`, or by a run whose gaps
 withhold the watermark). It holds ids, counts, times and paths relative to the
 intake directory: the source, the adapter, when the run finished, the exact
 watermark it printed, its output file, and its batches, each a name, a kind
 (`chat`, `meeting`, `pages`, `mail`) and its raw files. A batch's digest goes to
-`<intake>/digests/<source>/<batch name>.md`. The receipt records what an
-advanced ledger has already marked handled, so **while it is there that source's
-adapter refuses to start**, before any request or ledger, saying which receipt
-holds it back. It sits in the queue like any intake file but is not one to
+`<intake>/digests/<source>/<batch name>.md`, a folder two adapters of one
+source share, so a run whose batch name another waiting receipt for its source
+already lists is refused. The receipt records what an advanced ledger has
+already marked handled, so **while it is there its adapter refuses to start for
+that source**, before any request or ledger, saying which receipt holds it back;
+another adapter's receipt holds nothing back. It sits in the queue like any intake file but is not one to
 distil: it moves to `<intake>/processed/` with its run's batches once every one
 of them is integrated, and that lifts the refusal.
 
@@ -197,8 +202,9 @@ notes, advances the watermarks, commits, and leaves the push.
 3. **List pending runs first**, with `pending_runs.py` (see "Running the
    shipped adapters"): each is an adapter run an earlier session finished but
    did not integrate. Its batches are this sync's first work, before that
-   source's adapter runs again (it refuses until the receipt moves), and **its
-   receipt's watermark is the one to write for that source** once they are
+   adapter runs again for that source (it refuses until the receipt moves), and
+   **its receipt's watermark is the one to write for that source and adapter**
+   once they are
    integrated: it was printed once, to a session that may be gone. Then list
    the unprocessed queue — in `<intake>/`, not in `<intake>/processed/`.
 4. **Read `notes/.sync-state`.** Anything older than roughly a day is worth
@@ -222,8 +228,8 @@ notes, advances the watermarks, commits, and leaves the push.
 9. **Move each processed intake file to `<intake>/processed/`**, and a run's
    receipt with them once every batch it lists is integrated.
 10. **Write the new watermarks**, with a per-source note — including the
-   no-change and the skipped ones. Where a source's run left a receipt, write
-   the receipt's watermark.
+   no-change and the skipped ones. Where an adapter's run left a receipt, write
+   the receipt's watermark on that adapter's line for the source.
 11. **Commit without asking. Push only when asked.** A sync is routine and its
    whole output is a reviewable diff, so a wrong commit costs an amend, while a
    confirmation prompt on every sync costs more than the mistakes it prevents.
@@ -594,7 +600,7 @@ to stderr. Neither stream carries content, a title, a subject or a person's name
 ids and counts only, with anything worth naming written into the output file.
 That is what makes them safe to run from this session directly. A run that wrote
 something to digest also leaves its receipt (see Layout), and none of them
-starts while its source's receipt is there.
+starts while its own receipt for the source is there.
 
 Add `--source <name>` when the register calls a source something other than
 `email`, `chat`, `fathom` or `notion`.
@@ -606,7 +612,7 @@ what an earlier one left:
 uv run <SKILL_DIR>/scripts/pending_runs.py [--json]
 ```
 
-One line per run, `source<TAB>watermark<TAB>output`, then one per batch,
+One line per run, `source<TAB>adapter<TAB>watermark<TAB>output`, then one per batch,
 `  batch<TAB>kind<TAB>status<TAB>digest path`, where the status is
 `awaiting-digest`, `digested` once the digest is there, or `moved` once none of
 the batch's raw files is left where the run wrote it. `no pending runs` when

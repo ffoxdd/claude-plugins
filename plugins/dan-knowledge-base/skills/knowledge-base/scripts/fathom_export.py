@@ -47,7 +47,7 @@ Nothing sensitive reaches a session merely from running this:
     or terminated, deletes the meeting files it wrote, since no export would
     point at them. A run that wrote meeting files leaves a receipt naming each
     as a batch (`run_receipts.py`), before it writes the ledger, and no run
-    starts while the source's receipt is there.
+    starts while its own receipt for the source is there.
 
 **The meeting files live in the intake directory**, outside the repository or
 git-ignored inside it, each named `fathom-<recording id>.md`, so a name carries
@@ -816,7 +816,7 @@ def read_settings(arguments):
     requested = transcripts_setting(source)
     directory = None if arguments.count_only else raw_directory.checked(arguments.source)
     output = raw_directory.output_checked(arguments.output)
-    run_receipts.refuse_while_pending(arguments.source)
+    run_receipts.refuse_while_pending(arguments.source, "fathom")
     ledger = Ledger.from_source(source, arguments.source, since, floor)
     fathom = Fathom.from_source(source, fathom_credential.api_key(source))
 

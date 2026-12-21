@@ -50,12 +50,12 @@ requires, before moving it: a file becomes `migrated-<n>` with a leading
 that is short and alphanumeric (`20260301_migrated-7.md`); a directory becomes
 `migrated-<n>` and its contents are renamed the same way, unless it is
 `processed`, `digests` or a declared source's folder. A declared source's run
-receipt, `<source>.run.json`, keeps its name too, so it still holds that
-source's adapter back and keeps the watermark its run printed; the paths inside
+receipt, `<source>.<adapter>.run.json`, keeps its name too, so it still holds
+that adapter back and keeps the watermark its run printed; the paths inside
 it are not rewritten, so an export the move renamed is named there by its old
 path. `<n>` continues from the highest number already in either place, so
-neither a resumed run nor a later one collides. A file's description is gone from its name; the covered gate reads
-the file to say what it is.
+neither a resumed run nor a later one collides. A file's description is gone
+from its name; the covered gate reads the file to say what it is.
 
 **A raw file and its digest stay paired.** In a declared source's folder,
 wherever that folder sits (`<source>/`, `digests/<source>/`, under `processed/`
@@ -496,10 +496,11 @@ def made_opaque(directory, kept, numbers, sources, pairs, rename=True, top=True)
 
 
 def is_source_receipt(name, sources):
-    """Whether the name is a declared source's run receipt, which carries only the
-    source's name and keeps it, so the receipt still holds its source's adapter
-    back and still carries the watermark its run printed."""
-    return name in {run_receipts.receipt_name(source) for source in sources}
+    """Whether the name is a run receipt of a declared source, which carries
+    only the source's name and an adapter's and keeps it, so the receipt still
+    holds its adapter back and still carries the watermark its run printed."""
+    return name in {run_receipts.receipt_name(source, adapter)
+                    for source in sources for adapter in run_receipts.ADAPTERS}
 
 
 def rename_onto_nothing(source, destination):

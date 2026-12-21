@@ -37,7 +37,8 @@ Nothing sensitive reaches a session merely from running this:
     theirs is written anywhere. A run that fails part-way deletes the side files
     it wrote, since no export would point at them. A run that wrote side files
     leaves a receipt with one batch per location (`run_receipts.py`), before it
-    writes the ledger, and no run starts while the source's receipt is there.
+    writes the ledger, and no run starts while its own receipt for the source
+    is there.
 
 The register lists the locations under the source's `covered_locations`:
 
@@ -656,7 +657,7 @@ def main(argv=None):
         since = read_watermark(arguments.watermark)
         directory = None if arguments.count_only else raw_directory.checked(arguments.source)
         output = raw_directory.output_checked(arguments.output)
-        run_receipts.refuse_while_pending(arguments.source)
+        run_receipts.refuse_while_pending(arguments.source, "notion")
         # The walk searches from the watermark, but the ledger is pruned against
         # the lookback floor either way, so a walk keeps what the next search skips.
         ledger = Ledger.from_source(source, arguments.source, since, since - index_lag(source),

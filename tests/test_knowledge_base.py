@@ -1642,7 +1642,7 @@ class ChatAdapterTest(unittest.TestCase):
         """What a session does with a run once it is integrated, short of moving it:
         the raw files and the receipt are gone, so the next run may start."""
         shutil.rmtree(self.raw, ignore_errors=True)
-        (self.raw.parent / "chat.run.json").unlink(missing_ok=True)
+        (self.raw.parent / "chat.chat.run.json").unlink(missing_ok=True)
 
     def exclude(self, **settings):
         self.config.write_text(json.dumps(register(chat={
@@ -2390,7 +2390,7 @@ class NotionAdapterTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
 
         self.assertEqual(sorted(path.name for path in (self.root / "inbox").iterdir()),
-                         ["export.md", "notion-covered", "notion-covered.run.json"])
+                         ["export.md", "notion-covered", "notion-covered.notion.run.json"])
         self.assertTrue((self.root / "inbox" / "notion-covered" / "changed.md").is_file())
 
     @unittest.skipIf(shutil.which("git") is None, "needs git")
@@ -3282,7 +3282,7 @@ class NotionSweepTest(unittest.TestCase):
 
         for key, entries in rules.items():
             with self.subTest(rule=key):
-                (self.output.parent / "notion.run.json").unlink(missing_ok=True)
+                (self.output.parent / "notion.notion-sweep.run.json").unlink(missing_ok=True)
                 self.start_stub(call_notes=True)
                 self.write_register({"covered_locations": [{"name": "Acme covered",
                                                             "id": "call-notes"}],
@@ -3675,7 +3675,7 @@ class NotionAdapterSearchTest(unittest.TestCase):
         walked = self.export("--walk")
         ledger = json.loads((self.root / self.LEDGER).read_text(encoding="utf-8"))
         shutil.rmtree(self.raw)
-        (self.raw.parent / "notion-covered.run.json").unlink(missing_ok=True)
+        (self.raw.parent / "notion-covered.notion.run.json").unlink(missing_ok=True)
         searched = self.export()
 
         self.assertEqual(walked.returncode, 0)
