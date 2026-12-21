@@ -68,6 +68,7 @@ REFUSED_EXIT_STATUS = 3
 RESTRICTED_MODE_SUPPORTED = f"slack-client honours {CONVERSATIONS_VARIABLE} (restricted mode)"
 
 SESSION_FILE = Path.home() / ".cache" / "slack-client" / "session.json"
+BROWSER_PROFILE_DIRECTORY = SESSION_FILE.parent / "browser-profile"
 SIGNIN_URL = "https://slack.com/signin#/domain-signin"
 CLIENT_URL = "https://app.slack.com/client"
 SESSION_COOKIE = "d"
@@ -186,14 +187,40 @@ def install_matching_browser():
     subprocess.run([sys.executable, "-m", "playwright", "install", "chromium"], check=True)
 
 
+def launch_signin_browser(playwright):
+    """A browser Slack's bot checks will let sign in, as a persistent context.
+
+    Playwright's own Chromium, launched fresh with its automation switch on, is
+    what bot detection is built to catch: Slack answers it with an image captcha
+    that never offers a way through. So the installed Google Chrome is driven
+    instead, without the `--enable-automation` switch, and with a profile kept
+    under the session directory, which also means a later login often finds the
+    browser still signed in. Where Chrome is not installed, Playwright's
+    Chromium is the fallback, with the same profile and switches.
+    """
+    from playwright.sync_api import Error
+
+    BROWSER_PROFILE_DIRECTORY.mkdir(parents=True, exist_ok=True, mode=0o700)
+    options = {
+        "user_data_dir": str(BROWSER_PROFILE_DIRECTORY),
+        "headless": False,
+        "ignore_default_args": ["--enable-automation"],
+        "args": ["--disable-blink-features=AutomationControlled"],
+    }
+    try:
+        return playwright.chromium.launch_persistent_context(channel="chrome", **options)
+    except Error:
+        install_matching_browser()
+        return playwright.chromium.launch_persistent_context(**options)
+
+
 def command_login(arguments):
     from playwright.sync_api import sync_playwright
 
-    install_matching_browser()
     with sync_playwright() as playwright:
-        browser = playwright.chromium.launch(headless=False)
-        context = browser.new_context()
-        context.new_page().goto(signin_url(arguments.workspace))
+        context = launch_signin_browser(playwright)
+        page = context.pages[0] if context.pages else context.new_page()
+        page.goto(signin_url(arguments.workspace))
 
         print(
             "sign in to Slack in the browser window that opened; any tab or popup "
@@ -206,7 +233,7 @@ def command_login(arguments):
         if not cookie_value:
             raise SystemExit(f"could not find the '{SESSION_COOKIE}' session cookie")
 
-        browser.close()
+        context.close()
 
     host = team_host(team) or workspace_host(arguments.workspace or "unknown")
     save_session({"token": team["token"], "cookie": cookie_value, "workspace_host": host})
