@@ -44,7 +44,10 @@ to confirm before moving on.
      sign-in is what Slack's bot check refuses, with a captcha that never
      completes.) Chrome keeps its profile in
      `~/.cache/slack-client/browser-profile`, so a later login often finds it
-     still signed in. Needs a desktop session;
+     still signed in. That profile runs with device-bound session credentials
+     off: with them on, Slack ties the cookie to that Chrome and refuses it
+     from the client (`dbsc_cookie_invalid`). The login tries the session
+     before saving it, so a refused cookie fails there, not at the next read. Needs a desktop session;
      a headless container or GUI-less WSL cannot complete it. Only
      they can do this, and from **inside a Claude Code session** —
      `! slack-client login` — since the launcher is on PATH only there. Say
