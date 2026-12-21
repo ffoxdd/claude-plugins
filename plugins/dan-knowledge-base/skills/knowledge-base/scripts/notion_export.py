@@ -35,7 +35,9 @@ Nothing sensitive reaches a session merely from running this:
     folder is absent or empty and, inside a git work tree, ignored there (see
     `raw_directory.py`). With `--count-only`, pages are listed and nothing of
     theirs is written anywhere. A run that fails part-way deletes the side files
-    it wrote, since no export would point at them.
+    it wrote, since no export would point at them. A run that wrote side files
+    leaves a receipt with one batch per location (`run_receipts.py`), before it
+    writes the ledger, and no run starts while the source's receipt is there.
 
 The register lists the locations under the source's `covered_locations`:
 
@@ -116,6 +118,7 @@ import file_modes
 import notion_credential
 import notion_search
 import raw_directory
+import run_receipts
 from notion_ledger import Ledger, index_lag
 from notion_api import EXIT_GAPS, EXIT_REFUSED, ExportError, Gaps, Notion, edited_since, \
     format_time, read_watermark
@@ -477,20 +480,27 @@ def page_text(notion, location_name, page):
 
 
 class SideFiles:
-    """The side files this run wrote, so a failed run can take them back."""
+    """The side files this run wrote, so a failed run can take them back, and the
+    location each was written for, so each location is one batch for the gate."""
 
     def __init__(self, directory):
         self.directory = directory
         self.written = []
+        self.by_location = {}
 
-    def write(self, page_id, text):
+    def write(self, location, page_id, text):
         """Recorded before the write, so a write that fails once the file exists is
         still taken back; a lone surrogate in page text is replaced, not fatal."""
-        path = self.directory / f"{re.sub(r'[^A-Za-z0-9-]+', '_', page_id)}.md"
+        path = self.directory / f"{opaque(page_id)}.md"
         self.written.append(path)
+        self.by_location.setdefault(location_batch_name(location), []).append(path)
         path.write_text(text, encoding="utf-8", errors="replace")
 
         return path
+
+    def batches(self):
+        return [run_receipts.Batch(name, "pages", tuple(paths))
+                for name, paths in self.by_location.items()]
 
     def remove_all(self):
         """The count of files that could not be removed."""
@@ -498,6 +508,20 @@ class SideFiles:
             return 0
 
         return raw_directory.take_back(self.written, self.directory)
+
+
+def opaque(identifier):
+    return re.sub(r"[^A-Za-z0-9-]+", "_", identifier)
+
+
+def location_batch_name(location):
+    """A location's batch is named by its id, never its name, which the register
+    may have taken from a title; the pages under no listed location are one
+    batch, `unlisted`."""
+    if location is UNLISTED:
+        return "unlisted"
+
+    return opaque(location["id"])
 
 
 def placeholder(page, side_file):
@@ -543,7 +567,8 @@ def render_location(notion, location, discovery, side_files, gaps, ledger):
 
         if side_files.directory:
             try:
-                side_file = side_files.write(page["id"], page_text(notion, location["name"], page))
+                side_file = side_files.write(location, page["id"],
+                                             page_text(notion, location["name"], page))
 
             except ExportError as error:
                 gaps.add(f"{location['name']}: page {page['id']} could not be rendered: {error}")
@@ -629,13 +654,14 @@ def main(argv=None):
         locations = notion_search.read_locations(source)
         opened = notion_search.open_locations(source)
         since = read_watermark(arguments.watermark)
+        directory = None if arguments.count_only else raw_directory.checked(arguments.source)
+        output = raw_directory.output_checked(arguments.output)
+        run_receipts.refuse_while_pending(arguments.source)
         # The walk searches from the watermark, but the ledger is pruned against
         # the lookback floor either way, so a walk keeps what the next search skips.
         ledger = Ledger.from_source(source, arguments.source, since, since - index_lag(source),
                                     "notion_export", lookback=not arguments.walk)
         notion = Notion.from_source(source, notion_credential.authorization(source))
-        directory = None if arguments.count_only else raw_directory.checked(arguments.source)
-        output = raw_directory.output_checked(arguments.output)
 
     except (configuration.ConfigurationError, notion_credential.CredentialError,
             InterpreterRefused) as error:
@@ -711,11 +737,32 @@ def main(argv=None):
 
         return EXIT_GAPS
 
+    # The receipt goes before the ledger: a run stopped between the two leaves a
+    # receipt and an unmoved ledger, so the next run is refused rather than
+    # skipping pages whose side files nothing records.
+    try:
+        write_receipt(arguments, format_time(clock), output, side_files)
+
+    except configuration.ConfigurationError as error:
+        print(f"notion_export: {error}; the ledger and watermark were not advanced",
+              file=sys.stderr)
+
+        return EXIT_REFUSED
+
     # Like the watermark, the ledger moves only when nothing could have been missed.
     ledger.write(exported, clock)
     print(f"New watermark: {format_time(clock)}")
 
     return 0
+
+
+def write_receipt(arguments, watermark, output, side_files):
+    """The run's receipt, one batch per location holding side files, written only
+    when the run wrote one."""
+    batches = side_files.batches()
+
+    if batches:
+        run_receipts.write(arguments.source, "notion", watermark, output, batches)
 
 
 def utf8_streams():

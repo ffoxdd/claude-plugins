@@ -408,7 +408,7 @@ class RawFileWritersTest(unittest.TestCase):
         side_files = self.notion_export.SideFiles(self.raw)
 
         return [("chat", raw_files, lambda text: raw_files.write(conversation, [text])),
-                ("notion", side_files, lambda text: side_files.write("page-1", text))]
+                ("notion", side_files, lambda text: side_files.write({"id": "location-1"}, "page-1", text))]
 
     def test_a_lone_surrogate_is_replaced_rather_than_failing(self):
         for name, files, write in self.writers():
@@ -1638,6 +1638,12 @@ class ChatAdapterTest(unittest.TestCase):
             **settings,
         })), encoding="utf-8")
 
+    def clear_previous_run(self):
+        """What a session does with a run once it is integrated, short of moving it:
+        the raw files and the receipt are gone, so the next run may start."""
+        shutil.rmtree(self.raw, ignore_errors=True)
+        (self.raw.parent / "chat.run.json").unlink(missing_ok=True)
+
     def exclude(self, **settings):
         self.config.write_text(json.dumps(register(chat={
             "adapter": "chat", "client_command": str(self.client), **settings,
@@ -1671,7 +1677,7 @@ class ChatAdapterTest(unittest.TestCase):
         for pattern, excluded in (("ENGINEER*", "C003"), ("#general", "C001"),
                                   ("case-?eview", "C004"), ("gen", None)):
             with self.subTest(pattern=pattern):
-                shutil.rmtree(self.raw, ignore_errors=True)
+                self.clear_previous_run()
                 result, calls = self.exclude(excluded_conversations=[pattern])
                 fetched = {call.split()[1] for call in calls if call.startswith("history")}
 
@@ -1699,7 +1705,7 @@ class ChatAdapterTest(unittest.TestCase):
     def test_a_marked_conversation_is_digested_when_the_register_says_so(self):
         for settings in ({"marked_conversations": "digest"}, {"marked_conversations": "scrub"}):
             with self.subTest(settings=settings):
-                shutil.rmtree(self.raw, ignore_errors=True)
+                self.clear_previous_run()
                 result, calls = self.exclude(private_topic_markers=["this channel may contain"],
                                              **settings)
                 self.assertEqual(result.returncode, 0, result.stderr)
@@ -2384,7 +2390,7 @@ class NotionAdapterTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
 
         self.assertEqual(sorted(path.name for path in (self.root / "inbox").iterdir()),
-                         ["export.md", "notion-covered"])
+                         ["export.md", "notion-covered", "notion-covered.run.json"])
         self.assertTrue((self.root / "inbox" / "notion-covered" / "changed.md").is_file())
 
     @unittest.skipIf(shutil.which("git") is None, "needs git")
@@ -3276,6 +3282,7 @@ class NotionSweepTest(unittest.TestCase):
 
         for key, entries in rules.items():
             with self.subTest(rule=key):
+                (self.output.parent / "notion.run.json").unlink(missing_ok=True)
                 self.start_stub(call_notes=True)
                 self.write_register({"covered_locations": [{"name": "Acme covered",
                                                             "id": "call-notes"}],
@@ -3668,6 +3675,7 @@ class NotionAdapterSearchTest(unittest.TestCase):
         walked = self.export("--walk")
         ledger = json.loads((self.root / self.LEDGER).read_text(encoding="utf-8"))
         shutil.rmtree(self.raw)
+        (self.raw.parent / "notion-covered.run.json").unlink(missing_ok=True)
         searched = self.export()
 
         self.assertEqual(walked.returncode, 0)
@@ -4453,7 +4461,7 @@ class FathomAdapterTest(unittest.TestCase):
                                            "layout": {"inbox": "intake"}}))
         intake = self.root / "intake"
         intake.mkdir()
-        (intake / ".gitignore").write_text("fathom/\nexport.md\n", encoding="utf-8")
+        (intake / ".gitignore").write_text("fathom/\nexport.md\n*.run.json\n", encoding="utf-8")
         self.output = intake / "export.md"
 
         result = self.export()

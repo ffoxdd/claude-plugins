@@ -19,7 +19,10 @@ one line that a sync cannot run here, or, when this machine waives the
 requirement, which file waives it. It also applies the register's
 `layout.retention_days`, when it sets one, by
 running `retention.py`, and reports a deletion or a refusal in one line. A run
-that deleted nothing says nothing.
+that deleted nothing says nothing. And when an adapter's run receipt is still in
+the intake directory (`run_receipts.py`), it says in one line how many runs and
+how many of their batches await a digest, and the command that lists them;
+with none it says nothing.
 
 **A knowledge base whose register keeps intake in the repository is migrated
 here**, first, by the same `migrate_intake.migrate` the script runs: renamed and
@@ -47,6 +50,8 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "skills" / "knowledge-base"
+                       / "scripts"))
 
 import configuration
 import fathom_credential
@@ -54,6 +59,7 @@ import mail_cache
 import migrate_intake
 import notion_credential
 import retention
+import run_receipts
 
 # What each adapter needs beyond what this plugin ships: the shipped commands it
 # runs, so a shadowed one is caught, and the tools the plugin cannot supply at all.
@@ -107,6 +113,7 @@ def main():
     session, refused = session_note(document)
     cleanups.extend(clear_superseded_links() if adapters else [])
     cleanups.extend(retention_report(document, root))
+    cleanups.extend(pending_runs_note(document, root, plugin_root))
 
     if refused:
         report(cleanups + [session])
@@ -175,6 +182,34 @@ def retention_report(document, root):
         return []
 
     return [outcome.line]
+
+
+def pending_runs_note(document, root, plugin_root):
+    """One line when adapter runs left receipts: how many, how many of their
+    batches await a digest, and how to list them. Counts only. A failure of its
+    own costs its line, never the session's other notes."""
+    try:
+        receipts = run_receipts.pending(document, root)
+
+    except configuration.ConfigurationError:
+        # An intake directory that cannot be resolved is said by the other notes,
+        # and by every adapter that refuses it.
+        return []
+
+    except Exception as error:  # noqa: BLE001 — a traceback could name an intake file
+        print(f"provision: listing pending runs failed ({type(error).__name__})", file=sys.stderr)
+        return []
+
+    if not receipts:
+        return []
+
+    awaiting = sum(1 for receipt in receipts for batch in receipt.batches
+                   if batch.status == run_receipts.AWAITING_DIGEST)
+    script = plugin_root / "skills" / "knowledge-base" / "scripts" / "pending_runs.py"
+
+    return [f"{len(receipts)} adapter run(s) left receipts, with {awaiting} batch(es) awaiting a "
+            f"digest: list them with `uv run {script}` before running any adapter, and write "
+            "each receipt's watermark for its source once its batches are integrated."]
 
 
 def migration_note(document, root):

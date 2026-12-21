@@ -45,7 +45,9 @@ Nothing sensitive reaches a session merely from running this:
     are listed and counted, nothing of theirs is written, and neither the ledger
     nor the watermark advances. A run that fails part-way, or is interrupted
     or terminated, deletes the meeting files it wrote, since no export would
-    point at them.
+    point at them. A run that wrote meeting files leaves a receipt naming each
+    as a batch (`run_receipts.py`), before it writes the ledger, and no run
+    starts while the source's receipt is there.
 
 **The meeting files live in the intake directory**, outside the repository or
 git-ignored inside it, each named `fathom-<recording id>.md`, so a name carries
@@ -144,6 +146,7 @@ import configuration
 import fathom_credential
 import file_modes
 import raw_directory
+import run_receipts
 import transport_security
 from notion_api import EXIT_GAPS, EXIT_REFUSED, RETRIES, RETRYABLE_STATUSES, ExportError, Gaps, \
     Retryable, floor_to_minute, format_time, parse_time, read_watermark, retry_after_seconds
@@ -746,7 +749,7 @@ def report_gaps(gaps):
     return EXIT_GAPS
 
 
-def report(arguments, sorting, transcripts, gaps, ledger, clock, lookback_hours):
+def report(arguments, sorting, transcripts, gaps, ledger, clock, lookback_hours, meeting_files):
     exporting = not arguments.count_only
     print(arguments.output)
     print(counts_line(sorting, exporting))
@@ -768,10 +771,32 @@ def report(arguments, sorting, transcripts, gaps, ledger, clock, lookback_hours)
 
         return 0
 
+    # The receipt goes before the ledger: a run stopped between the two leaves a
+    # receipt and an unmoved ledger, so the next run is refused rather than
+    # skipping meetings whose files nothing records.
+    try:
+        write_receipt(arguments, format_time(clock), meeting_files)
+
+    except configuration.ConfigurationError as error:
+        print(f"fathom_export: {error}; the ledger and watermark were not advanced",
+              file=sys.stderr)
+
+        return EXIT_REFUSED
+
     ledger.write(sorting.ready, clock)
     print(f"New watermark: {format_time(clock)}")
 
     return 0
+
+
+def write_receipt(arguments, watermark, meeting_files):
+    """The run's receipt, one batch per meeting file, written only when the run
+    wrote one."""
+    batches = [run_receipts.Batch(run_receipts.batch_name(path), "meeting", (path,))
+               for path in meeting_files.written]
+
+    if batches:
+        run_receipts.write(arguments.source, "fathom", watermark, arguments.output, batches)
 
 
 def read_settings(arguments):
@@ -791,6 +816,7 @@ def read_settings(arguments):
     requested = transcripts_setting(source)
     directory = None if arguments.count_only else raw_directory.checked(arguments.source)
     output = raw_directory.output_checked(arguments.output)
+    run_receipts.refuse_while_pending(arguments.source)
     ledger = Ledger.from_source(source, arguments.source, since, floor)
     fathom = Fathom.from_source(source, fathom_credential.api_key(source))
 
@@ -863,7 +889,8 @@ def main(argv=None):
     if directory:
         raw_directory.finish(directory)
 
-    return report(arguments, sorting, transcripts, gaps, ledger, clock, lookback_hours)
+    return report(arguments, sorting, transcripts, gaps, ledger, clock, lookback_hours,
+                  meeting_files)
 
 
 def write_export(output, fathom, sorting, excluded, ledger, gaps, floor, lookback_hours,

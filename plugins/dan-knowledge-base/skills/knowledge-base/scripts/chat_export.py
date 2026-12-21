@@ -25,7 +25,9 @@ and its raw file. Both lie under the register's intake directory, and the run
 is refused before any request unless git ignores them and the raw-text folder
 is absent or empty (see `raw_directory.py`). With `--count-only` the window is
 fetched only far enough to advance the watermark, and no message is written
-anywhere: the index carries counts alone.
+anywhere: the index carries counts alone. A run that wrote a raw file leaves a
+receipt naming each as a batch (`run_receipts.py`), and no run starts while the
+source's receipt is there.
 
 Nothing sensitive reaches a session merely from running this. Stdout and stderr
 carry the output path, the raw files by conversation id, counts, the new
@@ -69,6 +71,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "scripts"))
 import configuration
 import file_modes
 import raw_directory
+import run_receipts
 
 # The bundled client is a uv PEP-723 script; the automated path runs it through
 # `uv run --script` directly rather than the bin/ launcher. Python's subprocess
@@ -613,6 +616,7 @@ def main(argv=None):
         raw_text_directory = None if arguments.count_only else raw_directory.checked(
             arguments.source)
         output = raw_directory.output_checked(arguments.output)
+        run_receipts.refuse_while_pending(arguments.source)
 
     except configuration.ConfigurationError as error:
         print(f"chat_export: {error}", file=sys.stderr)
@@ -653,9 +657,33 @@ def main(argv=None):
     if raw_text_directory:
         raw_directory.finish(raw_text_directory)
 
-    report(output, rendered, excluded, arguments.watermark)
+    watermark = new_watermark(rendered, arguments.watermark)
+
+    try:
+        write_receipt(arguments.source, watermark, output, rendered)
+
+    except configuration.ConfigurationError as error:
+        print(f"chat_export: {error}", file=sys.stderr)
+
+        return 1
+
+    report(output, rendered, excluded, watermark)
 
     return 0
+
+
+def new_watermark(rendered, watermark):
+    return f"{max([float(watermark)] + [part.highest for part in rendered]):.6f}"
+
+
+def write_receipt(source_name, watermark, output, rendered):
+    """The run's receipt, one batch per conversation file, written only when the
+    run wrote one."""
+    batches = [run_receipts.Batch(run_receipts.batch_name(part.raw_path), "chat", (part.raw_path,))
+               for part in rendered if part.raw_path]
+
+    if batches:
+        run_receipts.write(source_name, "chat", watermark, output, batches)
 
 
 def report(output, rendered, excluded, watermark):
@@ -663,7 +691,6 @@ def report(output, rendered, excluded, watermark):
     watermark. Stderr: gaps by id. An excluded conversation is counted, never
     named."""
     active = [part for part in rendered if part.active]
-    highest = max([float(watermark)] + [part.highest for part in rendered])
     notes = [note for part in rendered for note in part.notes]
 
     print(output)
@@ -674,7 +701,7 @@ def report(output, rendered, excluded, watermark):
         if part.raw_path:
             print(f"  {part.raw_path}")
 
-    print(f"New watermark: {highest:.6f}")
+    print(f"New watermark: {watermark}")
 
     if not active:
         print("Nothing to digest: skip the gate.")

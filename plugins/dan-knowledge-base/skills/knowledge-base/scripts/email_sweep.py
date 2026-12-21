@@ -37,8 +37,10 @@ a meeting title, a subject or an address: a title can name a person. Every title
 subject and address the run has something to say about goes into the output
 file, which must lie under the register's intake directory and, inside a work
 tree, be git-ignored (`raw_directory.py`), so a gate stands between it and the
-session like any other intake. The run writes nothing but that file, whose name
-the caller chooses.
+session like any other intake. Under the intake directory the run writes
+nothing but that file, whose name the caller chooses, and, when the file holds a
+recap or a notice, its receipt (`run_receipts.py`), before the ledger; no run
+starts while the source's receipt is there.
 """
 
 import argparse
@@ -73,6 +75,7 @@ import configuration
 import file_modes
 import mail_cache
 import raw_directory
+import run_receipts
 
 GRAPH_ROOT = "https://graph.microsoft.com/v1.0"
 PAGE_SIZE = 50
@@ -583,6 +586,7 @@ def main(argv=None):
         document, root = configuration.load()
         source = configuration.source(arguments.source)
         output = raw_directory.output_checked(arguments.output)
+        run_receipts.refuse_while_pending(arguments.source)
 
     except configuration.ConfigurationError as error:
         print(f"email_sweep: {error}", file=sys.stderr)
@@ -639,16 +643,31 @@ def main(argv=None):
     ledger = read_ledger(ledger_path)
     paired = find_returning(digests, ledger)
     unexpected_senders = senders_off_baseline(whitelisted, senders)
+    notices = notice_lines(set_aside, drift, unexpected_senders)
+    advanced = max(
+        (message["receivedDateTime"] for message, _ in whitelisted),
+        default=arguments.watermark,
+    )
 
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(
-        render(paired, arguments.watermark, notice_lines(set_aside, drift, unexpected_senders)),
+        render(paired, arguments.watermark, notices),
         encoding="utf-8",
         errors="replace",
     )
 
-    # Written only once the intake file exists, so a crash mid-write never leaves
-    # a meeting marked delivered that nothing delivered.
+    # The receipt goes once the intake file exists and before the ledger, so a
+    # crash between them leaves a receipt and an unmoved ledger, never a meeting
+    # marked delivered that nothing records as awaiting its digest.
+    try:
+        write_receipt(arguments.source, advanced, output, digests or notices)
+
+    except configuration.ConfigurationError as error:
+        print(f"email_sweep: {error}; the ledger and watermark were not advanced",
+              file=sys.stderr)
+
+        return 1
+
     ledger_path.write_text(
         json.dumps(
             extended_ledger(
@@ -676,10 +695,6 @@ def main(argv=None):
         print(f"{len(set_aside)} from whitelisted senders carried no recap title and were set "
               "aside; the intake file lists them")
 
-    advanced = max(
-        (message["receivedDateTime"] for message, _ in whitelisted),
-        default=arguments.watermark,
-    )
     print(f"New watermark: {advanced}")
 
     if unexpected_senders:
@@ -691,6 +706,14 @@ def main(argv=None):
               "sender drift; the intake file names them", file=sys.stderr)
 
     return 0
+
+
+def write_receipt(source_name, watermark, output, anything_to_digest):
+    """The run's receipt, its one batch the intake file, written only when that
+    holds a recap or a notice to read."""
+    if anything_to_digest:
+        run_receipts.write(source_name, "email", watermark, output,
+                           [run_receipts.Batch(run_receipts.batch_name(output), "mail", (output,))])
 
 
 def report_returning(paired):

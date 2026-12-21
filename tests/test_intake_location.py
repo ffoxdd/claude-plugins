@@ -1142,7 +1142,8 @@ class OpaqueNameTest(unittest.TestCase):
         intake, result = self.run_fixture(fixtures.NotionSweepTest, "notion", lambda case: case.sweep())
 
         self.assertOpaque(intake, result)
-        self.assertEqual(sorted(path.name for path in intake.iterdir()), [".intake-claim", "export.md"])
+        self.assertEqual(sorted(path.name for path in intake.iterdir()),
+                         [".intake-claim", "export.md", "notion.run.json"])
 
 
 class AutomaticMigrationTest(StateHomeCase):

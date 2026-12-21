@@ -49,9 +49,12 @@ requires, before moving it: a file becomes `migrated-<n>` with a leading
 `YYYYMMDD_` date kept when its name had one, and its extension, lowercased, when
 that is short and alphanumeric (`20260301_migrated-7.md`); a directory becomes
 `migrated-<n>` and its contents are renamed the same way, unless it is
-`processed`, `digests` or a declared source's folder. `<n>` continues from the
-highest number already in either place, so neither a resumed run nor a later
-one collides. A file's description is gone from its name; the covered gate reads
+`processed`, `digests` or a declared source's folder. A declared source's run
+receipt, `<source>.run.json`, keeps its name too, so it still holds that
+source's adapter back and keeps the watermark its run printed; the paths inside
+it are not rewritten, so an export the move renamed is named there by its old
+path. `<n>` continues from the highest number already in either place, so
+neither a resumed run nor a later one collides. A file's description is gone from its name; the covered gate reads
 the file to say what it is.
 
 **A raw file and its digest stay paired.** In a declared source's folder,
@@ -96,6 +99,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "skills" / "know
 
 import configuration
 import raw_directory
+import run_receipts
 
 KEPT_IN_REPOSITORY = ".gitkeep"
 
@@ -474,7 +478,8 @@ def made_opaque(directory, kept, numbers, sources, pairs, rename=True, top=True)
 
         stem = os.path.splitext(entry.name)[0]
 
-        if OPAQUE_FILE.fullmatch(entry.name) or (in_a_source and ADAPTER_NAME.fullmatch(stem)):
+        if OPAQUE_FILE.fullmatch(entry.name) or (in_a_source and ADAPTER_NAME.fullmatch(stem)) \
+                or is_source_receipt(entry.name, sources):
             continue
 
         if in_a_source:
@@ -488,6 +493,13 @@ def made_opaque(directory, kept, numbers, sources, pairs, rename=True, top=True)
             rename_onto_nothing(entry.path, os.path.join(directory, opaque_file_name(entry.name, number)))
 
     return renamed
+
+
+def is_source_receipt(name, sources):
+    """Whether the name is a declared source's run receipt, which carries only the
+    source's name and keeps it, so the receipt still holds its source's adapter
+    back and still carries the watermark its run printed."""
+    return name in {run_receipts.receipt_name(source) for source in sources}
 
 
 def rename_onto_nothing(source, destination):

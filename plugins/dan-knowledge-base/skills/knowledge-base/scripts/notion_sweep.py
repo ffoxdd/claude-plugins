@@ -39,7 +39,9 @@ search runs over Notion's REST API, and each result is placed in the page tree
     them, are written below the manifest, one section per page. The file is
     raw intake like every adapter's output: a batch for a covered gate where one
     exists, read directly by the session a register requires, and read as any
-    intake otherwise. Nobody runs the walk page by page. A database in the manifest is listed only: its edited rows are pages,
+    intake otherwise. A run whose manifest lists a readable item leaves a
+    receipt naming the file as that batch (`run_receipts.py`), before it writes
+    the ledger, and no run starts while the source's receipt is there. Nobody runs the walk page by page. A database in the manifest is listed only: its edited rows are pages,
     and arrive as their own results;
   * **stdout** carries the output path, counts and the new watermark, and
     **stderr** carries progress, gaps, a request path and a status only. Neither
@@ -143,6 +145,7 @@ import file_modes
 import notion_credential
 import notion_search
 import raw_directory
+import run_receipts
 from notion_api import EXIT_GAPS, EXIT_REFUSED, Gaps, Notion, edited_since, format_time, \
     parse_time, read_watermark
 from notion_export import page_title, plain_text
@@ -363,10 +366,11 @@ def main(argv=None):
         listing = notion_search.listed_locations(source)
         rules = ReadingRules.from_source(source)
         since = read_watermark(arguments.watermark)
+        output = raw_directory.output_checked(arguments.output)
+        run_receipts.refuse_while_pending(arguments.source)
         ledger = Ledger.from_source(source, arguments.source, since, since - index_lag(source),
                                     "notion_sweep")
         notion = Notion.from_source(source, notion_credential.authorization(source))
-        output = raw_directory.output_checked(arguments.output)
 
     except (configuration.ConfigurationError, notion_credential.CredentialError,
             InterpreterRefused) as error:
@@ -414,6 +418,18 @@ def main(argv=None):
 
         return EXIT_GAPS
 
+    # The receipt goes before the ledger: a run stopped between the two leaves a
+    # receipt and an unmoved ledger, so the next run is refused rather than
+    # skipping items whose changes only this run's output holds.
+    try:
+        write_receipt(arguments.source, format_time(clock), output, changes)
+
+    except configuration.ConfigurationError as error:
+        print(f"notion_sweep: {error}; the ledger and watermark were not advanced",
+              file=sys.stderr)
+
+        return EXIT_REFUSED
+
     # Like the watermark, the ledger moves only when nothing could have been missed.
     # Every item listed was processed: read, skipped by rule, or, for a database,
     # listed only.
@@ -421,6 +437,14 @@ def main(argv=None):
     print(f"New watermark: {format_time(clock)}")
 
     return 0
+
+
+def write_receipt(source_name, watermark, output, changes):
+    """The run's receipt, its one batch the output file, written only when the
+    output lists a readable item."""
+    if changes.readable:
+        run_receipts.write(source_name, "notion-sweep", watermark, output,
+                           [run_receipts.Batch(run_receipts.batch_name(output), "pages", (output,))])
 
 
 def unlisted_count(changes):

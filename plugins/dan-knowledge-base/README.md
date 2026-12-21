@@ -16,7 +16,8 @@ In a session whose working directory is inside the knowledge base, ask:
 > sync the knowledge base
 
 That loads the skill and runs the whole procedure: read the repo's source
-register, list the unprocessed intake in its intake directory, sweep each live source since
+register, list any adapter run an earlier session left unfinished and then the
+unprocessed intake in its intake directory, sweep each live source since
 its watermark, distill what changed into the notes that own those subjects,
 advance the watermarks, and commit. It pushes only when you ask. If a phrasing
 ever misses, "use the knowledge-base skill and sync" is the reliable form.
@@ -112,6 +113,14 @@ only pages under those are read, and the rest go the record-dense route.
 Every adapter writes only under the intake directory, owner-only, and prints ids
 and counts, never a title or a name. `layout.retention_days`, when set, deletes
 processed intake older than that at session start.
+
+**A run that wrote something to digest leaves a receipt**,
+`<intake>/<source>.run.json`: the watermark it printed, its output file and its
+batches, by id and path only. Until the receipt moves to processed with its
+batches, that source's adapter refuses to start, since a second run would skip
+what the first one ledgered. `pending_runs.py` lists the receipts, and session
+start counts them, so a sync that ended early is picked up by the next one with
+its watermark intact.
 
 **One item outside a sync.** `knowledge-base-item`, also on PATH from this
 plugin's `bin/`, reads a single meeting or page of a `fathom`, `notion` or
